@@ -39,6 +39,8 @@ La cobertura progresiva conserva inventario por commit, límites, estados, exclu
 
 ## Referencias
 
+La [ampliación conversacional](conversational-assistant.md) conserva contexto acotado por usuario/proyecto, compone consultas desde fuentes guardadas y coordina únicamente secuencias locales permitidas. `AssistantWorkflows` persiste pasos/claves/referencias y consulta los trabajos existentes; no los reemplaza ni ejecuta comandos. El worker revalida autoridad por paso y bloquea la continuación tras fallos o resultados parciales.
+
 [Modelo de datos](data-model.md), [API](api-design.md), [guía operativa](first-release-guide.md), [cobertura](repository-coverage.md), [proveedores](agent-providers.md), [respaldo](backup-and-recovery.md). El [diseño inicial](archive/planning/architecture.md) y las [herramientas previstas](archive/planning/technical-design.md) se conservan como antecedentes.
 
 ## Ampliación 1.1

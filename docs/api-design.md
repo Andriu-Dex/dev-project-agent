@@ -1,5 +1,17 @@
 # API implementada del panel y servicio
 
+## Ampliación conversacional
+
+`POST /api/v1/projects/:projectId/assistant` admite `replyTo` (mensaje propio del proyecto) y `newTopic` (excluir contexto anterior). Devuelve `messageId`, contexto acotado, fuentes y sugerencias; opcionalmente un plan de secuencia. La respuesta no ejecuta sus tarjetas. Ver [operación y límites](conversational-assistant.md).
+
+| Ruta | Alcance |
+| --- | --- |
+| `GET /api/v1/projects/:projectId/assistant/workflows` | Hasta diez secuencias propias con estados, pasos y referencias |
+| `POST /api/v1/projects/:projectId/assistant/workflows` | Gestor, CSRF, `messageId` propio, `requestKey` y `confirmed: true`; un inicio durable por plan |
+| `POST /api/v1/projects/:projectId/assistant/workflows/cancel` | Gestor y CSRF, cuerpo `{ id }`; detiene pasos siguientes, sin cancelar trabajos ya registrados |
+
+El modelo no proporciona rutas HTTP, comandos ni herramientas libres. El servidor construye tarjetas desde un vocabulario validado; los módulos de dominio mantienen sus comprobaciones originales de decisión y ejecución.
+
 Prefijo `/api/v1`. El servicio Fastify registra rutas y esquemas de cada módulo; esos archivos son la referencia ejecutable. La [API prevista inicialmente](archive/planning/api-design.md) conserva propuestas históricas que no deben usarse como lista actual de endpoints.
 
 ## Convenciones

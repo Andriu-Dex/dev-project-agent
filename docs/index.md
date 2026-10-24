@@ -4,6 +4,7 @@ Este índice separa las guías de la versión actual, sus evidencias académicas
 
 ## Versión 1.1
 
+- [Ampliación del asistente: contexto, evidencias y secuencias](conversational-assistant.md).
 - [Especificación 1.1 y criterios de aceptación](version-1.1-specification.md).
 - [Uso y actualización 1.1](version-1.1-guide.md) y [comprobaciones y límites de aceptación](validation/version-1.1-validation.md).
 

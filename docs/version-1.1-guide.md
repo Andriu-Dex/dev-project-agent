@@ -4,6 +4,8 @@ Actualizada el 20 de octubre de 2026. Complementa la [guía 1.0](first-release-g
 
 ## Actualización local
 
+Para la ampliación posterior de contexto, evidencias y secuencias, consultar la [guía del asistente conversacional](conversational-assistant.md). Añade una migración y amplía la memoria acotada; las evidencias históricas 1.1 permanecen fechadas.
+
 Conservar `.env`, clave de cifrado ChatGPT y base de datos. Detener la instancia de este proyecto antes de cambiar el servidor; no cerrar procesos de otros proyectos. Desde la raíz:
 
 ```sh
