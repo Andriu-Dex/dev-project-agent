@@ -1,3 +1,4 @@
+import type {AssistantWorkflows} from '../assistant/workflows.js';
 import {registerAssistantRoutes} from '../assistant/routes.js';
 import type {AgentProvider} from '../../providers/agents.js';
 import {workProgress} from '../operations/progress.js';
@@ -38,7 +39,7 @@ import {registerPublicationRoutes} from '../code-review/publication-routes.js';
 import type { OllamaService } from '../../providers/ollama/service.js';
 import { registerOllamaRoutes } from '../../providers/ollama/routes.js';
 
-export interface AuthOptions extends AuthConfig { assistantProvider?:AgentProvider; database: AuthDatabase; trello?: TrelloOptions; supervision?:SupervisionOptions; chatgpt?:ChatGPTService; ollama?:OllamaService; proposals?:ProposalService; executions?:ExecutionService; codeReview?:CodeReviewService; reports?:ReportService; operations?:OperationService; publications?:PublicationService; notifications?:NotificationService; coverage?:CoverageService }
+export interface AuthOptions extends AuthConfig { assistantWorkflows?:AssistantWorkflows; assistantProvider?:AgentProvider; database: AuthDatabase; trello?: TrelloOptions; supervision?:SupervisionOptions; chatgpt?:ChatGPTService; ollama?:OllamaService; proposals?:ProposalService; executions?:ExecutionService; codeReview?:CodeReviewService; reports?:ReportService; operations?:OperationService; publications?:PublicationService; notifications?:NotificationService; coverage?:CoverageService }
 
 export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
   const repository = new AuthRepository(options.database);
