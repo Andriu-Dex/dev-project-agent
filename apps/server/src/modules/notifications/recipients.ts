@@ -1,7 +1,8 @@
 import type { TrelloSnapshot } from '@dev-project-agent/contracts';
 import type { NotificationSettings } from './settings.js';
 export function recipients(settings: NotificationSettings, snapshot: TrelloSnapshot | null, itemId: string | null, kind?: string) {
-    const audience = settings.audienceByEvent?.[kind as keyof NonNullable<NotificationSettings['audienceByEvent']>] ?? settings.audience ?? 'manager', found = new Set<string>();
+    // The daily status describes the whole project, so it only goes to the manager.
+    const audience = kind === 'daily_status' ? 'manager' : settings.audienceByEvent?.[kind as keyof NonNullable<NotificationSettings['audienceByEvent']>] ?? settings.audience ?? 'manager', found = new Set<string>();
     if (audience !== 'responsibles' && settings.recipient)
         found.add(settings.recipient.toLowerCase());
     const item = snapshot?.items.find(value => value.id === itemId && !value.archived);

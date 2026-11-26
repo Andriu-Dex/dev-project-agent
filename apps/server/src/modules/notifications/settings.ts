@@ -1,5 +1,5 @@
 import {MailError} from './smtp.js';
-export const eventKinds=['overdue','blocked','due_soon','baseline_deviation','dependency_risk','source_failure','report_ready'] as const;
+export const eventKinds=['overdue','blocked','due_soon','baseline_deviation','dependency_risk','source_failure','report_ready','daily_status'] as const;
 export type EventKind=typeof eventKinds[number];
 export interface NotificationSettings {
   audienceByEvent?:Partial<Record<EventKind,'manager'|'responsibles'|'both'>>;
@@ -18,7 +18,7 @@ export function validateSettings(value:NotificationSettings) {
   }
   if(typeof value.enabled!=='boolean'||typeof value.recipient!=='string'||value.recipient.length>254||value.recipient!==''&&!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(value.recipient)||value.enabled&&!value.recipient||!Array.isArray(value.events)||value.events.some(kind=>!eventKinds.includes(kind))||new Set(value.events).size!==value.events.length||value.enabled&&!value.events.length||!['immediate','digest'].includes(value.mode)||![value.digestTime,value.quietStart,value.quietEnd].every(validTime)||typeof value.quietEnabled!=='boolean'||value.quietEnabled&&value.quietStart===value.quietEnd||!Number.isInteger(value.reminderHours)||value.reminderHours!==0&&(value.reminderHours<1||value.reminderHours>720)||!Number.isInteger(value.maxPerDay)||value.maxPerDay<1||value.maxPerDay>100)throw new MailError('INVALID_REQUEST');
 }
-const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
+export const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
 export function deliveryTime(settings:NotificationSettings,now:Date) {
   const local=new Date(now.getTime()-5*3600000),minute=local.getUTCHours()*60+local.getUTCMinutes();
   let target=new Date(now);
@@ -33,8 +33,8 @@ export function deliveryTime(settings:NotificationSettings,now:Date) {
   return target;
 }
 const escape=(text:string)=>text.replace(/[&<>"']/g,value=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[value]!));
-export function renderNotification(project:string,summaries:string[],baseUrl:string,test=false,section:'alerts'|'reports'|'operations'|'overview'='alerts'){
-  const subject=(test?'Correo de prueba':'Seguimiento del proyecto')+' · '+project.replace(/[\r\n]/g,' ').slice(0,100);
-  const lines=[test?'La configuración de correo pudo enviar este mensaje.':'Hay novedades que requieren tu atención.',...summaries,'Consulta las evidencias y decisiones en el panel: '+baseUrl+'/#'+section,'Este aviso no autoriza ni ejecuta cambios en Trello o GitHub.','Si el panel funciona en localhost, el enlace solo abre en el equipo donde está instalado.'];
+export function renderNotification(project:string,summaries:string[],baseUrl:string,test=false,section:'alerts'|'reports'|'operations'|'overview'='alerts',daily=false){
+  const subject=(test?'Correo de prueba':daily?'Estado diario del proyecto':'Seguimiento del proyecto')+' · '+project.replace(/[\r\n]/g,' ').slice(0,100);
+  const lines=[test?'La configuración de correo pudo enviar este mensaje.':daily?'Resumen diario de la supervisión del proyecto.':'Hay novedades que requieren tu atención.',...summaries,'Consulta las evidencias y decisiones en el panel: '+baseUrl+'/#'+section,'Este aviso no autoriza ni ejecuta cambios en Trello o GitHub.','Si el panel funciona en localhost, el enlace solo abre en el equipo donde está instalado.'];
   return {subject,text:lines.join('\n\n'),html:`<html lang="es"><body style="font-family:Arial,sans-serif;color:#1e293b"><h1 style="color:#1d4ed8">${escape(subject)}</h1>${lines.map(line=>'<p>'+escape(line)+'</p>').join('')}</body></html>`};
 }
