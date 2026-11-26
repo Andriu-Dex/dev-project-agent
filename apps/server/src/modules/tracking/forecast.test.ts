@@ -60,6 +60,7 @@ describe('sprint forecast and workload', () => {
     expect(compileSprintPattern('SPRINT')).toBeNull();
     expect(compileSprintPattern('^(a+)+$')).toBeNull();expect(compileSprintPattern('^(\\d)\\1$')).toBeNull();expect(compileSprintPattern('^SPRINT\\s+(\\d+)$')).not.toBeNull();
     expect(compileSprintPattern('^(a|a)+\\s+(\\d+)$')).toBeNull();expect(compileSprintPattern('^ITERACIÓN\\s*(\\d+)$')!.exec('iteración3')?.[1]).toBe('3');
+    expect(compileSprintPattern('^FASE-A_1\\s+(\\d+)$')!.exec('fase-a_1 4')?.[1]).toBe('4');
     const closedSprints=sprintMetrics(snapshot([item('c',{labelNames:['SPRINT 1'],state:'completed'}),item('d',{labelNames:['SPRINT 2'],state:'completed'})]),pattern);
     expect(velocityAndForecast(closedSprints,0).forecast).toMatchObject({insufficient:true,optimistic:null,message:'No hay actividades abiertas por estimar'});
   });

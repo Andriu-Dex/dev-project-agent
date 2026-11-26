@@ -20,9 +20,8 @@ const instant=(value:string|null)=>value&&/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value
 export function compileSprintPattern(pattern:string) {
   const template=/^\^([\p{L}\p{N} _-]{1,40})\\s([+*])\(\\d\+\)\$$/u.exec(pattern);
   if(!template)return null;
-  // Letters, digits, space, underscore and hyphen are the only prefix characters; escape the hyphen for the u flag.
-  const prefix=template[1]!.replaceAll('-','\\-');
-  return new RegExp(`^${prefix}\\s${template[2]}(\\d+)$`,'iu');
+  // The prefix only holds letters, digits, space, underscore and hyphen, all literal outside a character class.
+  return new RegExp(`^${template[1]}\\s${template[2]}(\\d+)$`,'iu');
 }
 
 export function sprintNumber(label:string,pattern:RegExp) {
