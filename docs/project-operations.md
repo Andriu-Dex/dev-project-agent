@@ -10,6 +10,19 @@ El análisis muestra causas declaradas explícitamente en la descripción (`CAUS
 
 Actualización del 12 de octubre: también se conservan alertas de desviaciones contra línea base y riesgos explícitos de dependencias. Una exclusión del alcance ofrece seguimiento, sin sugerir escribir sobre una tarjeta ausente. Las causas confirmadas se muestran en el detalle y quedan disponibles para reportes históricos. El historial común consulta hasta 200 eventos y permite filtrar actor, referencia o resultado.
 
+## Sugerir solución en alertas de vencimiento
+
+En alertas **Vencimiento superado** y **Próximo a vencer**, el gestor puede pulsar **Sugerir solución**. El sistema calcula alternativas concretas con la lectura que originó la alerta:
+
+- **Reprogramar el vencimiento**: propone el último momento que no desplaza a las sucesoras fin-inicio, respetando su desfase declarado. Si ninguna sucesora con fecha lo delimita, o si ya deberían haber empezado, no inventa una fecha: pide solo la nueva fecha y hora de Ecuador.
+- **Marcar como completada en Trello**: solo si todo el checklist está declarado como cumplido, existe una etiqueta configurada como completada y no hay etiqueta de bloqueo.
+- **Sumar un responsable con menos carga**: solo si un integrante del tablero tiene menos actividades abiertas que el responsable actual. La carga cuenta actividades abiertas; no acredita disponibilidad.
+- **Mantener el plan**: no cambia Trello y lleva al registro de seguimiento.
+
+Con un modelo y consentimiento, **Explicar y recomendar** redacta qué se detectó y a qué puede afectar, y puede recomendar una de las alternativas calculadas. No puede proponer otras fechas, personas ni etiquetas. La explicación se guarda por alerta, huella de la tarjeta y modelo, y se reutiliza sin volver a consultar el modelo mientras la tarjeta no cambie.
+
+**Preparar propuesta** recalcula la alternativa con la alerta vigente; si la huella cambió o la alerta se resolvió, la rechaza. La propuesta sigue el flujo habitual: Ejecutor, Revisor y Aprobador, decisión del gestor y confirmación de ejecución por separado. **Nueva propuesta** sigue disponible para cambios que no nacen de una alerta.
+
 Cada seguimiento confirma la huella de la tarjeta observada (`expectedSourceHash`). Si cambió durante la revisión, el gestor debe actualizar el detalle antes de registrar la nota. Una causa confirmada solo se reutiliza mientras coincide esa evidencia; un cambio posterior conserva el historial, pero no presenta automáticamente la explicación anterior como causa de los datos nuevos. Los reportes aplican la misma comprobación al corte congelado.
 
 La cobertura de cada lote se conserva transaccionalmente antes de pasar al siguiente. Un análisis pendiente reutiliza su clave y presupuesto; no vuelve a contabilizar los archivos ya revisados. Se aplica espera de quince minutos entre reintentos y suspensión tras tres fallos transitorios o un error terminal de permisos/cuota/conexión. Para reanudar, corregir la causa y guardar explícitamente configuración. No se revisa nuevamente contenido sin cambios por el mero paso de un día.

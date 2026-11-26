@@ -21,6 +21,7 @@ import { ProposalService } from './modules/proposals/service.js';
 import {credentialKey} from './providers/chatgpt/vault.js';
 import {ReportService,startReportWorker} from './modules/reports/service.js';
 import {OperationService,startOperationWorker} from './modules/operations/service.js';
+import {AlertSuggestions} from './modules/operations/suggestions.js';
 import {PublicationService} from './modules/code-review/publication.js';
 import {publicationConfiguration} from './integrations/github/publication-client.js';
 
@@ -59,7 +60,7 @@ const notifications=new NotificationService(pool,smtp.transport,smtp.status,pars
 const app = buildApp({
   checkDatabase: async () => { await pool.query('SELECT 1'); },
   logger: true,
-  auth: { ...authConfigFromEnvironment(process.env), database: pool, assistantProvider:agentProviders, assistantWorkflows, trello: { database: pool, credentials: supervision.trelloCredentials },supervision,chatgpt,ollama,proposals,executions,codeReview,reports,operations,publications,notifications,coverage },
+  auth: { ...authConfigFromEnvironment(process.env), database: pool, assistantProvider:agentProviders, assistantWorkflows, trello: { database: pool, credentials: supervision.trelloCredentials },supervision,chatgpt,ollama,proposals,executions,codeReview,reports,operations,publications,notifications,coverage,alertSuggestions:new AlertSuggestions(pool,agentProviders,proposals) },
 });
 pool.on('error', () => { app.log.error('Idle database connection failed.'); });
 let assistantWorker:ReturnType<typeof startAssistantWorker>|undefined;

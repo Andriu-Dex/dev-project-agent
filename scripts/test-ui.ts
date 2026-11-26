@@ -20,6 +20,7 @@ import {codeSourceFetcher,syntheticCorrection,syntheticCodeVerdict} from '../app
 import {ProposalService} from '../apps/server/src/modules/proposals/service.js';
 import {ReportService} from '../apps/server/src/modules/reports/service.js';
 import {OperationService} from '../apps/server/src/modules/operations/service.js';
+import {AlertSuggestions} from '../apps/server/src/modules/operations/suggestions.js';
 import {PublicationService} from '../apps/server/src/modules/code-review/publication.js';
 import {publicationFixture} from '../apps/server/src/modules/code-review/publication.fixtures.js';
 import {syntheticContent,syntheticVerdict} from '../apps/server/src/modules/proposals/fixtures.js';
@@ -77,7 +78,7 @@ const executionFetcher:typeof fetch=async(input,request)=>{const url=new URL(Str
 const executions=new ExecutionService(database,{enabled:true,remote:trelloExecutionRemote(options.trelloCredentials!,executionFetcher)});
 await enqueueJob(database,projectId,manager!,'full',randomUUID());await executeJob(options,(await claimJob(database,projectId))!);
 const operations=new OperationService(database,options,codeReview);
-const app=buildApp({checkDatabase:async()=>{},auth:{database,sessionSecret:randomBytes(48).toString('hex'),allowedOrigins:['http://127.0.0.1:3133'],secureCookies:false,trello:{database,credentials:options.trelloCredentials,fetcher},supervision:options,chatgpt,proposals,executions,codeReview,reports,operations,publications}});
+const app=buildApp({checkDatabase:async()=>{},auth:{database,sessionSecret:randomBytes(48).toString('hex'),allowedOrigins:['http://127.0.0.1:3133'],secureCookies:false,trello:{database,credentials:options.trelloCredentials,fetcher},supervision:options,chatgpt,proposals,executions,codeReview,reports,operations,publications,alertSuggestions:new AlertSuggestions(database,chatgpt,proposals)}});
 await app.register(fastifyStatic,{root:fileURLToPath(new URL('../apps/web/dist/',import.meta.url))});
 await app.listen({host:'127.0.0.1',port:3133});
 const browser=await chromium.launch({headless:true});let pending:Promise<void>|null=null;
@@ -202,7 +203,10 @@ try{
   source.cards[0]!.start=new Date(Date.now()-2*86400_000).toISOString();source.cards[0]!.due=new Date(Date.now()-86400_000).toISOString();
   await enqueueJob(database,projectId,manager!,'full',randomUUID());await executeJob(options,(await claimJob(database,projectId))!);
   await page.goto('http://127.0.0.1:3133/#alerts');await page.locator('.alert-item-card').filter({hasText:'Actividad de prueba de supervisión'}).first().click();
-  await expect(page.getByText('Hipótesis por comprobar',{exact:true})).toBeVisible();await page.locator('#alert-follow-up-note').fill('Coordinar la validación funcional pendiente.');await page.locator('#alert-confirmed-cause').fill('Pendiente de validación funcional del equipo.');await page.getByRole('button',{name:'Registrar seguimiento',exact:true}).click();
+  await expect(page.getByText('Hipótesis por comprobar',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Sugerir solución',exact:true}).click();await expect(page.getByRole('heading',{name:'Solución sugerida',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Mantener el plan y registrar seguimiento',exact:true})).toBeVisible();await page.screenshot({path:output+'/alert-suggestion-light.png',fullPage:true});
+  await page.locator('#alert-follow-up-note').fill('Coordinar la validación funcional pendiente.');await page.locator('#alert-confirmed-cause').fill('Pendiente de validación funcional del equipo.');await page.getByRole('button',{name:'Registrar seguimiento',exact:true}).click();
   await expect(page.getByText('Causa confirmada por el gestor',{exact:true})).toBeVisible();await expect(page.locator('.timeline-cause-chip').filter({hasText:'Pendiente de validación funcional del equipo.'})).toBeVisible();await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:output+'/alert-detail-light.png',fullPage:true,animations:'disabled'});
   await page.locator('.alternative-box').filter({hasText:'Revisar la prioridad de la actividad'}).getByRole('button',{name:'Preparar propuesta de cambio',exact:true}).click();await expect(proposalPanel.locator('#proposal-family')).toHaveValue('priority');await proposalPanel.locator('#proposal-label').selectOption('ALTA');
   await proposalPanel.locator('#proposal-family').selectOption('dates');await expect(proposalPanel.getByLabel('Nuevo inicio (hora local)',{exact:true})).toBeVisible();await proposalPanel.locator('#proposal-family').selectOption('members');await expect(proposalPanel.getByText('Integrantes asignados propuestos',{exact:true})).toBeVisible();

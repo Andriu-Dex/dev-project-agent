@@ -4,6 +4,7 @@ import { TrackingPanel } from './TrackingPanel';
 import { Icon, navigate } from './Workspace';
 import { Pagination } from './Pagination';
 import { localDate } from './OverviewPage';
+import { AlertSuggestionPanel } from './AlertSuggestionPanel';
 
 type Assessment = {
   cause: { status: string; text: string };
@@ -782,6 +783,16 @@ export function AlertsPage({
                   )}
                 </div>
               </section>
+
+              {project.canManageProject && detail.status !== 'resolved' && ['overdue', 'due_soon'].includes(detail.code) && (
+                <AlertSuggestionPanel
+                  projectId={project.id}
+                  alertId={detail.id}
+                  sourceCardHash={detail.payload.sourceCardHash}
+                  csrfToken={csrfToken}
+                  onKeepPlan={note => prepare(detail, note, 'keep_plan')}
+                />
+              )}
 
               {/* Section 2: Alternativas para el Gestor */}
               <section className="drawer-section-card">

@@ -4,6 +4,8 @@ import type {AgentProvider} from '../../providers/agents.js';
 import {workProgress} from '../operations/progress.js';
 import type {CoverageService} from '../code-review/coverage.js';
 import {registerCoverageRoutes} from '../code-review/coverage-routes.js';
+import type {AlertSuggestions} from '../operations/suggestions.js';
+import {registerSuggestionRoutes} from '../operations/suggestion-routes.js';
 import type {NotificationService} from '../notifications/service.js';
 import {registerNotificationRoutes} from '../notifications/routes.js';
 import { randomBytes } from 'node:crypto';
@@ -39,7 +41,7 @@ import {registerPublicationRoutes} from '../code-review/publication-routes.js';
 import type { OllamaService } from '../../providers/ollama/service.js';
 import { registerOllamaRoutes } from '../../providers/ollama/routes.js';
 
-export interface AuthOptions extends AuthConfig { assistantWorkflows?:AssistantWorkflows; assistantProvider?:AgentProvider; database: AuthDatabase; trello?: TrelloOptions; supervision?:SupervisionOptions; chatgpt?:ChatGPTService; ollama?:OllamaService; proposals?:ProposalService; executions?:ExecutionService; codeReview?:CodeReviewService; reports?:ReportService; operations?:OperationService; publications?:PublicationService; notifications?:NotificationService; coverage?:CoverageService }
+export interface AuthOptions extends AuthConfig { assistantWorkflows?:AssistantWorkflows; assistantProvider?:AgentProvider; database: AuthDatabase; trello?: TrelloOptions; supervision?:SupervisionOptions; chatgpt?:ChatGPTService; ollama?:OllamaService; proposals?:ProposalService; executions?:ExecutionService; codeReview?:CodeReviewService; reports?:ReportService; operations?:OperationService; publications?:PublicationService; notifications?:NotificationService; coverage?:CoverageService; alertSuggestions?:AlertSuggestions }
 
 export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
   const repository = new AuthRepository(options.database);
@@ -121,6 +123,7 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
   if (options.codeReview) registerCodeReviewRoutes(app, options.codeReview, requireUser, repository);
   if (options.reports) registerReportRoutes(app, options.reports, requireUser, repository);
   if (options.operations) registerOperationRoutes(app, options.operations, requireUser, repository);
+  if (options.alertSuggestions) registerSuggestionRoutes(app, options.alertSuggestions, requireUser, repository);
   if (options.publications) registerPublicationRoutes(app, options.publications, requireUser, repository);
 
   const loginSchema = {
