@@ -13,7 +13,7 @@ import { AlertSuggestions } from './suggestions.js';
 describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Alert suggestions', () => {
   let pool: pg.Pool, client: pg.PoolClient, app: ReturnType<typeof buildApp>, projectId: string, alertId: string, hash: string, manager: Record<string, string>, viewer: Record<string, string>;
   const password = 'Synthetic-suggestion-pass-2026', login = 'suggestion-' + randomUUID(), origin = 'http://127.0.0.1:5174';
-  let remoteAddress = '127.0.2.1', addressIndex = 1, modelCalls = 0, proposalCalls = 0, modelOutput: unknown = null, capturedOptions: unknown = null;
+  let remoteAddress = '127.0.2.1', addressIndex = 1, modelCalls = 0, proposalCalls = 0, modelOutput: unknown = null, capturedOptions: unknown = null, lastPrepare: Record<string, unknown> | null = null;
   beforeEach(() => { remoteAddress = '127.0.2.' + (++addressIndex); });
   beforeAll(async () => {
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
@@ -33,7 +33,7 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Alert suggestions', (
     const payload = { finding: { itemName: data.items[0]!.name, message: 'La fecha de vencimiento ya pasó.' }, assessment: { cause: { status: 'hypothesis', text: 'Sin causa confirmada.' }, impactedItems: [] }, snapshotId, sourceCardHash: hash, policyVersion: 1 };
     alertId = (await client.query("INSERT INTO project_alerts(project_id,item_id,code,first_seen,last_seen,payload) VALUES($1,$2,'overdue',clock_timestamp(),clock_timestamp(),$3) RETURNING id", [projectId, data.items[0]!.id, JSON.stringify(payload)])).rows[0].id;
     const provider = { ensureConnection: async () => { }, generate: async (...args: unknown[]) => { modelCalls++; capturedOptions = args[6]; return { model: 'synthetic', durationMs: 1, usage: null, output: modelOutput }; } } as unknown as AgentProvider;
-    const proposals = { prepare: async () => { proposalCalls++; return { id: randomUUID() }; } } as unknown as ProposalService;
+    const proposals = { prepare: async (_binding: unknown, _actor: unknown, request: Record<string, unknown>) => { proposalCalls++; lastPrepare = request; return { id: randomUUID() }; } } as unknown as ProposalService;
     app = buildApp({ checkDatabase: async () => { }, auth: { database, sessionSecret: randomBytes(48).toString('hex'), allowedOrigins: [origin], secureCookies: false, alertSuggestions: new AlertSuggestions(database, provider, proposals) } });
     const cookie = (response: any) => String((Array.isArray(response.headers['set-cookie']) ? response.headers['set-cookie'] : [response.headers['set-cookie']]).at(-1)).split(';')[0]!;
     async function session(role: string) {
@@ -89,6 +89,24 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Alert suggestions', (
       expect((await app.inject({ remoteAddress, method: 'POST', url: path() + '/proposal', headers: manager, payload: { ...base, optionId: 'dates', requestedDue: '2099-01-01T23:00:00.000Z' } })).json().code).toBe('NO_SOURCE');
     }
     expect(proposalCalls).toBe(0);
+  });
+  it('prepares a live proposal from a server-computed option and rejects a client-supplied date for that option', async () => {
+    const snapshot = (await client.query<{ data: { members: { id: string; displayName: string; username: string }[]; items: { id: string }[] } }>('SELECT data FROM trello_snapshots WHERE project_id=$1', [projectId])).rows[0]!.data;
+    snapshot.members.push({ id: 'e'.repeat(24), displayName: 'Second member', username: 'second' });
+    await client.query('UPDATE trello_snapshots SET data=$2 WHERE project_id=$1', [projectId, JSON.stringify(snapshot)]);
+    const managerUser = (await client.query<{ id: string; auth_version: number }>('SELECT id,auth_version FROM users WHERE login=$1', [login + '-manager'])).rows[0]!;
+    const jobId = (await client.query("INSERT INTO supervision_jobs(project_id,requested_by,requested_auth_version,request_key,kind,status,finished_at) VALUES($1,$2,$3,$4,'full','succeeded',clock_timestamp()) RETURNING id", [projectId, managerUser.id, managerUser.auth_version, randomUUID()])).rows[0].id;
+    const runId = (await client.query("INSERT INTO supervision_runs(project_id,job_id,status,policy_version,result) VALUES($1,$2,'complete',1,'{}') RETURNING id", [projectId, jobId])).rows[0].id;
+    const options = (await app.inject({ remoteAddress, method: 'GET', url: path(), headers: manager })).json().options;
+    const members = options.find((option: { id: string; change?: { requestedChange?: unknown } }) => option.id === 'members');
+    expect(members?.change?.requestedChange).toMatchObject({ family: 'members' });
+    const base = { expectedSourceHash: hash, optionId: 'members', model: 'synthetic', requestKey: randomUUID() };
+    expect((await app.inject({ remoteAddress, method: 'POST', url: path() + '/proposal', headers: manager, payload: { ...base, requestedDue: '2099-01-01T23:00:00.000Z' } })).json().code).toBe('INVALID_REQUEST');
+    expect(proposalCalls).toBe(0);
+    const prepared = await app.inject({ remoteAddress, method: 'POST', url: path() + '/proposal', headers: manager, payload: { ...base, requestKey: randomUUID() } });
+    expect(prepared.statusCode).toBe(202);
+    expect(lastPrepare).toMatchObject({ cardId: snapshot.items[0]!.id, requestedChange: members.change.requestedChange, sourceRunId: runId, purpose: 'live' });
+    expect(lastPrepare).not.toHaveProperty('requestedDue');
   });
   it('limits suggestions to due-date alerts', async () => {
     await client.query("UPDATE project_alerts SET code='blocked' WHERE id=$1", [alertId]);

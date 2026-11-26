@@ -1,6 +1,7 @@
 import type { BaselineDeviation, DependencyFinding, TrelloSnapshot, TrelloItem, SupervisionResult, TrelloOverview, GitHubOverview, TrackingPolicyResponse } from '@dev-project-agent/contracts';
 import { mappedItem, evaluateTracking } from '../tracking/rules.js';
 import { evaluationPolicy } from '../tracking/policy.js';
+import { codeEvidenceFindings, collectCodeActivityLinks } from '../tracking/code-links.js';
 import { isDeepStrictEqual } from 'node:util';
 
 const active=(data:TrelloSnapshot)=>data.items.filter(item=>!item.archived&&item.kind!=='reference');
@@ -61,6 +62,11 @@ export function baselineDeviations(baseline:TrelloSnapshot,current:TrelloSnapsho
 }
 export function analyzeSources(trello:TrelloOverview|null,github:GitHubOverview,configuration:TrackingPolicyResponse,baseline:{version:number;data:TrelloSnapshot}|null,now:Date):SupervisionResult {
   const tracking=trello?evaluateTracking(trello,now,evaluationPolicy(configuration)):null;
+  const githubData=github.latest?.data??null;
+  if(tracking&&trello?.latest&&githubData) {
+    const {links}=collectCodeActivityLinks({...trello.latest.data,items:trello.latest.data.items.map(item=>mappedItem(item,evaluationPolicy(configuration)))},githubData);
+    tracking.findings.push(...codeEvidenceFindings({...trello.latest.data,items:trello.latest.data.items.map(item=>mappedItem(item,evaluationPolicy(configuration)))},links,{codeEvidenceLabels:configuration.codeEvidenceLabels??[],codeProgressDays:configuration.codeProgressDays??7},now));
+  }
   const rawSource=trello?.latest;
   const source=rawSource?{...rawSource,data:{...rawSource.data,items:rawSource.data.items.map(item=>mappedItem(item,evaluationPolicy(configuration)))}}:null;
   const dependencies=source?analyzeDependencies(source.data,now):[];

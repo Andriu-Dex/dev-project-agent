@@ -15,7 +15,7 @@ PostgreSQL conserva identidad, fuentes, configuración, propuestas, decisiones, 
 | Publicación GitHub | `github_publication_jobs`, `github_publication_events`; rama/commit/PR y reconciliación. |
 | Proveedores | Evaluaciones y resultados; `chatgpt_credentials` guarda sobres cifrados y estado de renovación. |
 | Reportes | Versiones de horario, cursores, `report_jobs`, `report_results`; periodos y contenido sellado. |
-| Operación y alertas | Configuraciones, cursores, ejecuciones, `project_alerts`, `alert_events`. |
+| Operación y alertas | Configuraciones, cursores, ejecuciones, `project_alerts`, `alert_events`, `service_heartbeats` (latidos de workers del proceso, sin secretos). |
 | Correo | `notification_configurations`, `notification_events`, `notification_deliveries`; preferencias, cola, intentos y resultado. |
 | Cobertura | `code_coverage_projects`, `code_coverage_files`, `code_coverage_batches`, `code_coverage_results`, `code_coverage_snapshots`. |
 | Auditoría | `audit_events`, con actor, recurso, operación, resultado e instante. |
@@ -39,3 +39,7 @@ Los respaldos contienen estado operativo y datos privados. Mantener la clave de 
 ## Datos añadidos en 1.1
 
 `report_template_versions` conserva metadatos versionados; `report_document_keys` asigna consecutivos por periodo/tipo/proyecto; `report_results` añade HTML y huella de presentación sin cambiar datos históricos. `assistant_messages` vincula petición/respuesta a usuario y proyecto con clave de reenvío. `reversal_links` enlaza propuestas Trello con ejecuciones originales. `github_recovery_requests` y sus eventos conservan planes inmutables, motivo, autoridad y ciclo de preparación/aprobación/ejecución/retirada/reconciliación. El rol de aplicación no puede reescribir planes ni evidencias; las transiciones y sus eventos se guardan transaccionalmente.
+
+## Planificación y aceptación
+
+`code_activity_links` guarda los vínculos entre commits o ramas y actividades por supervisión; solo admite inserción. `deliverable_acceptances` versiona cada decisión de aceptación o rechazo con quien decide, fecha, nota, enlace opcional, huella de la tarjeta y actor; cada registro se audita. `project_memberships.trello_member_id` vincula opcionalmente un usuario con su integrante de Trello. `tracking_policy_versions` añade `code_evidence_labels`, `code_progress_days`, `sprint_label_pattern` y `acceptance_label`.

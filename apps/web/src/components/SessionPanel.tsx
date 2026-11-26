@@ -19,7 +19,7 @@ import {ReportsPanel} from './ReportsPanel';
 import { ProposalPanel } from './ProposalPanel';
 import { OperationsPage } from './OperationsPage';
 
-interface Member { id: string; displayName: string; role: ProjectRole }
+interface Member { id: string; displayName: string; role: ProjectRole; trelloMemberId?: string | null }
 
 async function readResponse(response: Response): Promise<SessionResponse> {
   const body = await response.json();
@@ -92,7 +92,7 @@ export function SessionPanel() {
   if(session?.authenticated&&session.project)return <><Workspace session={session} logout={()=>void submit()} render={(page,project)=>{
     const props={project,csrfToken:session.csrfToken};
     if(page==='overview')return <OverviewPage project={project}/>;
-    if(page==='planning')return <PlanningPage key={sourceRevision} project={project}/>;
+    if(page==='planning')return <PlanningPage key={sourceRevision} project={project} csrfToken={session.csrfToken}/>;
     if(page==='alerts')return <AlertsPage {...props}/>;
     if(page==='proposals')return <><WorkProgress projectId={project.id}/><ProposalPanel {...props} sourceRevision={sourceRevision}/></>;
     if(page==='code')return <><WorkProgress projectId={project.id}/><CodeReviewPanel {...props}/></>;
@@ -165,6 +165,7 @@ export function SessionPanel() {
                           <span className={`member-role-badge ${member.role === 'manager' ? 'is-manager' : 'is-viewer'}`}>
                             {member.role === 'manager' ? 'Gestor' : 'Consulta'}
                           </span>
+                          <TrelloMemberLink projectId={project.id} member={member} csrfToken={session.csrfToken} onSaved={setMembers} />
                         </div>
                       </div>
                     ))}
@@ -300,4 +301,20 @@ export function SessionPanel() {
       </div>
     </main>
   );
+}
+
+function TrelloMemberLink({ projectId, member, csrfToken, onSaved }: { projectId: string; member: Member; csrfToken: string; onSaved: (members: Member[]) => void }) {
+  const [options, setOptions] = useState<{ id: string; displayName: string }[]>([]), [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`/api/v1/projects/${projectId}/trello`, { signal: controller.signal }).then(response => response.ok ? response.json() : null)
+      .then(body => { if (body) setOptions(body.latest?.data.members ?? []); }).catch(() => { });
+    return () => controller.abort();
+  }, [projectId]);
+  async function change(value: string) {
+    setError('');
+    const response = await fetch(`/api/v1/projects/${projectId}/members/${member.id}/trello-member`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken }, body: JSON.stringify({ trelloMemberId: value || null }) });
+    if (response.ok) onSaved((await response.json()).members); else setError('No se pudo guardar la vinculación.');
+  }
+  return <label className="member-trello-link">Integrante de Trello (para «Mis tareas»)<select value={member.trelloMemberId ?? ''} onChange={event => void change(event.target.value)}><option value="">Sin vincular</option>{options.map(option => <option key={option.id} value={option.id}>{option.displayName}</option>)}</select>{error && <span role="alert" className="form-error">{error}</span>}</label>;
 }

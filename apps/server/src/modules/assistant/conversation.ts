@@ -46,7 +46,7 @@ export function matchItems(items: TrelloItem[], query: string) {
 }
 
 // A question naming specific facts gets only those facts; anything else gets the full card summary.
-export function describeActivity(item: TrelloItem, snapshot: TrelloSnapshot, question = '') {
+export function describeActivity(item: TrelloItem, snapshot: TrelloSnapshot, question = '', code?: { commits: number; last: string | null }) {
   const state = { pending: 'Pendiente', in_progress: 'En curso', completed: 'Completada declarada', unknown: 'Sin clasificar' }[item.state];
   const date = (value: string | null) => value ? new Date(value).toLocaleString('es-EC', { timeZone: 'America/Guayaquil' }) : 'Sin fecha registrada';
   const members = item.memberIds.map(id => snapshot.members.find(member => member.id === id)?.displayName ?? 'Integrante no resuelto');
@@ -58,6 +58,7 @@ export function describeActivity(item: TrelloItem, snapshot: TrelloSnapshot, que
     state: `Estado: ${state}.`,
     labels: `Etiquetas: ${item.labelNames.map(label => excerpt(label, 80)).join(', ') || 'Sin etiquetas'}.`,
     checklist: `Checklist declarado: ${checks.filter(check => check.completedDeclared).length}/${checks.length}.`,
+    code: code ? `Commits vinculados: ${code.commits}${code.last ? `; último: ${date(code.last)} (Ecuador)` : ''}.` : 'Evidencia de código: sin supervisión con GitHub disponible.',
   };
   const asked = normalize(question).replace(normalize(item.name), '');
   const wanted = ([
@@ -67,9 +68,10 @@ export function describeActivity(item: TrelloItem, snapshot: TrelloSnapshot, que
     ['state', /estado|avance|complet|termin|pendiente|en curso/],
     ['labels', /etiqueta/],
     ['checklist', /checklist|lista de verificacion|subtarea/],
+    ['code', /codigo|commit|rama/],
   ] as const).filter(([, pattern]) => pattern.test(asked)).map(([key]) => facts[key]);
   if (wanted.length) return `${excerpt(item.name)}\n${wanted.join('\n')}`;
-  return `${excerpt(item.name)}\n${facts.state} ${facts.members}\nInicio: ${date(item.start)}. ${facts.due}\n${facts.labels} ${facts.checklist}` +
+  return `${excerpt(item.name)}\n${facts.state} ${facts.members}\nInicio: ${date(item.start)}. ${facts.due}\n${facts.labels} ${facts.checklist}${code ? '\n' + facts.code : ''}` +
     (item.qualityIssues.length ? '\nObservaciones de datos: ' + item.qualityIssues.map(issue => excerpt(issue)).join('; ') : '') +
     '\nEs una lectura guardada; el estado declarado no demuestra aceptación ni explica por sí solo la causa de un retraso.';
 }

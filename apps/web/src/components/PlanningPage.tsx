@@ -3,6 +3,7 @@ import type { ProjectAccess, TrackingResponse, TrelloItem, TrelloOverview } from
 import { localDate } from './OverviewPage';
 import { Icon, navigate } from './Workspace';
 import { Pagination } from './Pagination';
+import { AcceptanceSection, CodeEvidence, TeamWorkload } from './PlanningInsights';
 
 const stateLabels: Record<string, string> = {
   pending: 'Pendiente',
@@ -21,7 +22,8 @@ const stateIcons: Record<string, string> = {
 const getStateIcon = (state: string): string =>
   stateIcons[state] ?? stateIcons.unknown ?? 'M12 8v4 M12 16h.01 M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z';
 
-export function PlanningPage({ project }: { project: ProjectAccess }) {
+export function PlanningPage({ project, csrfToken }: { project: ProjectAccess; csrfToken: string }) {
+  const [view, setView] = useState<'activities' | 'workload'>('activities');
   const [data, setData] = useState<{ trello: TrelloOverview; tracking: TrackingResponse } | null>(null);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -116,6 +118,7 @@ export function PlanningPage({ project }: { project: ProjectAccess }) {
     if (filter === 'overdue' && tracking?.schedule !== 'overdue') return false;
     if (filter === 'blocked' && !tracking?.blocked) return false;
     if (filter === 'milestone' && item.kind !== 'milestone') return false;
+    if (filter === 'mine' && !(project.trelloMemberId && item.memberIds.includes(project.trelloMemberId))) return false;
 
     // Priority filter
     if (priorityFilter !== 'all' && tracking?.priority !== priorityFilter) return false;
@@ -287,8 +290,20 @@ export function PlanningPage({ project }: { project: ProjectAccess }) {
       </div>
 
       {/* Filter and Search Bar */}
+      <div className="planning-filter-tabs" role="tablist" aria-label="Vista de planificación">
+        <button type="button" role="tab" aria-selected={view === 'activities'} className={'filter-pill-btn' + (view === 'activities' ? ' is-active' : '')} onClick={() => setView('activities')}>Actividades</button>
+        <button type="button" role="tab" aria-selected={view === 'workload'} className={'filter-pill-btn' + (view === 'workload' ? ' is-active' : '')} onClick={() => setView('workload')}>Carga del equipo</button>
+      </div>
+      {view === 'workload' && <TeamWorkload projectId={project.id} />}
+      {view === 'activities' && <>
       <section className="planning-filter-panel">
         <div className="planning-filter-tabs">
+          {project.trelloMemberId && (
+            <button type="button" className={'filter-pill-btn' + (filter === 'mine' ? ' is-active' : '')} onClick={() => setFilter('mine')}>
+              <span>Mis tareas</span>
+              <span className="pill-badge">{items.filter(item => item.memberIds.includes(project.trelloMemberId!)).length}</span>
+            </button>
+          )}
           <button
             type="button"
             className={'filter-pill-btn' + (filter === 'all' ? ' is-active' : '')}
@@ -623,6 +638,8 @@ export function PlanningPage({ project }: { project: ProjectAccess }) {
         </div>
       )}
 
+      </>}
+
       {/* Slide-over Detail Drawer */}
       {detail && (
         <div
@@ -802,6 +819,9 @@ export function PlanningPage({ project }: { project: ProjectAccess }) {
                   <p className="drawer-empty-text">Sin información de predecesoras informada en la fuente.</p>
                 )}
               </div>
+
+              <CodeEvidence projectId={project.id} itemId={detail.id} />
+              <AcceptanceSection projectId={project.id} itemId={detail.id} labelNames={detail.labelNames} canManage={project.canManageProject} csrfToken={csrfToken} />
 
               {/* Scope & Declared Evidence */}
               <div className="drawer-section-card">

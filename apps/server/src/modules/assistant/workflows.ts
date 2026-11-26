@@ -6,6 +6,7 @@ import { confirmBaseline, latestBaseline } from '../supervision/baseline.js';
 import { enqueueJob } from '../supervision/jobs.js';
 import type { ReportService } from '../reports/service.js';
 import { parseWorkflow, workflowLabels, type WorkflowKind } from './conversation.js';
+import { attachHeartbeat } from '../operations/heartbeats.js';
 
 interface Step { kind: WorkflowKind; label: string; requestKey: string; status: 'pending'|'running'|'succeeded'|'blocked'; jobId?: string; output?: string }
 interface Workflow { id: string; project_id: string; user_id: string; auth_version: number; message_id: string; request_key: string; status: 'running'|'succeeded'|'blocked'|'cancelled'; steps: Step[]; error_code: string|null; created_at: Date; updated_at: Date }
@@ -93,7 +94,7 @@ export class AssistantWorkflows {
 }
 export function startAssistantWorker(service: AssistantWorkflows, onError: () => void) {
   let stopped=false, pending: Promise<void>|null=null;
-  const tick=()=>{ if(stopped || pending) return; pending=service.tick().catch(onError).finally(()=>{pending=null;}); };
+  const tick=()=>{ if(stopped || pending) return; pending=attachHeartbeat(service.database,'assistant',()=>service.tick(),onError).finally(()=>{pending=null;}); };
   const timer=setInterval(tick,5000); timer.unref(); tick();
   return { async close() { stopped=true; clearInterval(timer); await pending; } };
 }

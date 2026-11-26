@@ -34,7 +34,7 @@ Las mutaciones versionadas utilizan `expectedVersion` o `expectedRevision`; las 
 | `/projects/:projectId/code-review` | Catálogo, análisis, propuestas de código, decisiones, simulación y publicación real separadas. [Código](code-review.md), [GitHub](github-publication.md). |
 | `/projects/:projectId/code-review/coverage` | Inventario, paginación, límites, start/pause/retry y evidencia. [Cobertura](repository-coverage.md#api). |
 | `/projects/:projectId/reports` | Cortes, revisiones, programación y salida imprimible. [Reportes](weekly-reports.md). |
-| `/projects/:projectId/operations` | Programación de lecturas y revisión de código. [Operación](project-operations.md). |
+| `/projects/:projectId/operations` | Programación de lecturas, revisión de código y latidos de workers (`heartbeats`). [Operación](project-operations.md). |
 | `/projects/:projectId/alerts` | Alertas y seguimiento con evidencia vigente. [Operación](project-operations.md). |
 | `/projects/:projectId/notifications` | Preferencias, verificación SMTP y prueba confirmada. [Notificaciones](notifications.md). |
 | ChatGPT y Ollama | Estado, autorización cuando procede, modelos y evaluaciones. [Proveedores](agent-providers.md), [renovación](renewable-access.md). |
@@ -50,3 +50,13 @@ Las claves, versiones y estados se enlazan con proyecto, actor y contenido sella
 ## Ampliación 1.1
 
 Se añaden `/projects/:projectId/assistant` (historial privado e interpretación sin ejecución implícita), `/work-progress` bajo proyecto, `/report-template`, filtros/paginación de reportes, vista previa de notificaciones y preparación de reversiones. El retiro de PR utiliza planes en `/code-review/recoveries`, con acciones distintas de aprobación, ejecución, retirada y reconciliación. Las mutaciones conservan sesión, ámbito de proyecto, CSRF y permisos del gestor. Las tarjetas del chat remiten a rutas de dominio; una respuesta del modelo no puede otorgar aprobación ni escoger una URL libre. Consulte la [guía 1.1](version-1.1-guide.md) y las rutas implementadas para sus esquemas exactos.
+
+## Planificación, evidencia de código y aceptación
+
+- `GET /projects/:projectId/planning-insights`: sprints por etiqueta, velocidad, pronóstico por fase y proyecto (rango o «Sin datos suficientes para estimar»), ruta crítica, carga del equipo y trabajo restante por sprint, con su evolución diaria según la última lectura guardada de cada día (60 días). Lectura para cualquier integrante.
+- `GET /projects/:projectId/items/:itemId/code-evidence`: commits y ramas vinculados en la última supervisión. Ver [vinculación de código](code-task-links.md).
+- `GET /projects/:projectId/acceptances`: última aceptación por actividad, etiqueta configurada y huellas actuales de las tarjetas.
+- `POST /projects/:projectId/items/:itemId/acceptances`: solo gestor, con CSRF y `expectedSourceHash`; una tarjeta modificada devuelve `CONFLICT`. El enlace de evidencia debe ser `http` o `https`.
+- `POST /projects/:projectId/items/:itemId/acceptance-proposal`: solo gestor; prepara, sin ejecutar, la propuesta que quita la etiqueta de aceptación pendiente. Exige una aceptación registrada sobre la tarjeta actual y una supervisión que la incluya; la decisión y la ejecución siguen el flujo normal de Propuestas.
+- `PUT /projects/:projectId/members/:userId/trello-member`: solo gestor; vincula un usuario con un integrante de Trello para «Mis tareas».
+- La política de seguimiento acepta `codeEvidenceLabels`, `codeProgressDays`, `sprintLabelPattern` (con un grupo de captura para el número) y `acceptanceLabel`.

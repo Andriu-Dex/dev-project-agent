@@ -13,7 +13,7 @@ import {executeJob,type SupervisionOptions} from './worker.js';
 
 describe.skipIf(process.env.RUN_SUPERVISION_DB_TESTS!=='true')('PostgreSQL supervision workflow',()=>{
   let pool:pg.Pool,client:pg.PoolClient,database:TrelloDatabase,app:ReturnType<typeof buildApp>,projectId:string,manager:AuthUser,viewer:AuthUser,options:SupervisionOptions;
-  let firstRunId:string,firstResult:string;let head='a'.repeat(40),githubFailure=false;
+  let firstRunId:string,firstResult:string;let head='a'.repeat(40),githubFailure=false;let commitMessage='Synthetic change',commitDate='2026-10-11T10:00:00Z';
   const origin='http://127.0.0.1:5174',loginName='supervision-test-'+randomBytes(8).toString('hex'),password=randomBytes(24).toString('hex');
   const board=boardFixture();const rawBoard={...board,cards:board.cards.map(card=>({...card,desc:'CÓDIGO WBS: 1.1\nPREDECESORAS WBS: Ninguna',idChecklists:[]})),checklists:[]};
   const fetcher:typeof fetch=async input=>{
@@ -23,7 +23,7 @@ describe.skipIf(process.env.RUN_SUPERVISION_DB_TESTS!=='true')('PostgreSQL super
       return Response.json(value);
     }
     if(githubFailure)return new Response('UPSTREAM_SECRET',{status:429,headers:{'x-ratelimit-remaining':'0'}});
-    const value=url.pathname.endsWith('/branches')?[{name:'develop',commit:{sha:head}}]:url.pathname.endsWith('/commits')?[{sha:head,commit:{message:'Synthetic change',author:{name:'Test member'},committer:{date:'2026-10-11T10:00:00Z'}}}]:url.pathname.includes('/compare/')?{status:'ahead',files:[]}:url.pathname.includes('/commits/')?{files:[]}:{full_name:'example/project',default_branch:'main'};
+    const value=url.pathname.endsWith('/branches')?[{name:'develop',commit:{sha:head}}]:url.pathname.endsWith('/commits')?[{sha:head,commit:{message:commitMessage,author:{name:'Test member'},committer:{date:commitDate}}}]:url.pathname.includes('/compare/')?{status:'ahead',files:[]}:url.pathname.includes('/commits/')?{files:[]}:{full_name:'example/project',default_branch:'main'};
     return Response.json(value);
   };
   const cookie=(response:{headers:Record<string,unknown>})=>{const values=response.headers['set-cookie'];return (Array.isArray(values)?values:[values]).reverse().find(value=>typeof value==='string'&&value.startsWith('dpa_session='))?.split(';')[0] as string;};
@@ -159,5 +159,19 @@ describe.skipIf(process.env.RUN_SUPERVISION_DB_TESTS!=='true')('PostgreSQL super
     try{await expect(client.query('INSERT INTO baseline_versions (project_id,version,snapshot_id,confirmed_by) VALUES ($1,99,$2,$3)',[projectId,foreign.id,manager.id])).rejects.toMatchObject({code:'23503'});}
     finally{await client.query('ROLLBACK TO SAVEPOINT foreign_reference');await client.query('RELEASE SAVEPOINT foreign_reference');}
     expect(viewer.id).not.toBe(manager.id);
+  });
+  it('links commits to activities by WBS and raises code evidence findings only when the policy enables them',async()=>{
+    const findings=async()=>{const job=(await run('full')).job;expect(job.status).toBe('succeeded');return {run:job.runId!,codes:(await getRun(client,projectId,job.runId!))!.result.tracking!.findings.map(finding=>finding.code)};};
+    commitMessage='[1.1] Implement synthetic login';commitDate=new Date().toISOString();head='c'.repeat(40);
+    const linked=await findings();
+    expect((await client.query("SELECT item_id,source_kind FROM code_activity_links WHERE project_id=$1 AND run_id=$2",[projectId,linked.run])).rows).toEqual([{item_id:'d'.repeat(24),source_kind:'commit'}]);
+    expect(linked.codes).toContain('code_without_progress');
+    rawBoard.cards[0]={...rawBoard.cards[0]!,labels:[{name:'COMPLETADA'},{name:'ENTREGABLE'}],dueComplete:true} as typeof rawBoard.cards[0];
+    commitMessage='Unrelated change';head='e'.repeat(40);
+    expect((await findings()).codes).not.toContain('completed_without_code');
+    const version=Number((await client.query('SELECT max(version) AS version FROM tracking_policy_versions WHERE project_id=$1',[projectId])).rows[0].version)+1;
+    await client.query("INSERT INTO tracking_policy_versions(project_id,version,due_soon_hours,stale_after_minutes,confirmed,code_evidence_labels) VALUES($1,$2,72,60,true,$3)",[projectId,version,JSON.stringify(['ENTREGABLE'])]);
+    head='f'.repeat(40);
+    expect((await findings()).codes).toContain('completed_without_code');
   });
 });

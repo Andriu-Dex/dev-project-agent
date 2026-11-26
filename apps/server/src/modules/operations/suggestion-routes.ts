@@ -2,6 +2,7 @@ import type {FastifyInstance,FastifyReply,FastifyRequest} from 'fastify';
 import type {ReasoningEffort} from '@dev-project-agent/contracts';
 import type {AuthRepository,AuthUser} from '../auth/repository.js';
 import type {AlertSuggestions,OptionId} from './suggestions.js';
+import {prepareAcceptanceProposal} from '../tracking/acceptances.js';
 
 const messages:Record<string,string>={
   NOT_FOUND:'No se encontró la alerta.',FORBIDDEN:'Esta acción requiere al gestor del proyecto.',
@@ -47,5 +48,9 @@ export function registerSuggestionRoutes(app:FastifyInstance,service:AlertSugges
   app.post<{Params:Params;Body:{expectedSourceHash:string;optionId:OptionId;requestedDue?:string;model:string;reasoningEffort?:ReasoningEffort;requestKey:string}}>(root+'/proposal',{...mutation,schema:{params,body:{type:'object',additionalProperties:false,required:['expectedSourceHash','optionId','model','requestKey'],properties:{expectedSourceHash:hash,optionId:{type:'string',enum:['dates','state','members']},requestedDue:{type:'string',format:'date-time'},model,reasoningEffort:effort,requestKey:{type:'string',format:'uuid'}}}}},async(request,reply)=>{
     const context=await access(request,reply,true);if(!context)return reply;
     try{return reply.code(202).send(await service.prepare(context.binding,context.actor,request.params.id,request.body));}catch(error){return failure(error,reply);}
+  });
+  app.post<{Params:Params;Body:{expectedSourceHash:string;model:string;reasoningEffort?:ReasoningEffort;requestKey:string}}>('/projects/:projectId/items/:id/acceptance-proposal',{...mutation,schema:{params:{...params,properties:{...params.properties,id:{type:'string',pattern:'^[a-f0-9]{24}$'}}},body:{type:'object',additionalProperties:false,required:['expectedSourceHash','model','requestKey'],properties:{expectedSourceHash:hash,model,reasoningEffort:effort,requestKey:{type:'string',format:'uuid'}}}}},async(request,reply)=>{
+    const context=await access(request,reply,true);if(!context)return reply;
+    try{return reply.code(202).send(await prepareAcceptanceProposal(service.database,service.proposals,context.binding,context.actor,request.params.id,request.body));}catch(error){return failure(error,reply);}
   });
 }

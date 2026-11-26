@@ -190,4 +190,30 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
     }
     return { members: await repository.members(project.id) };
   });
+
+  app.put<{ Params: { projectId: string; userId: string }; Body: { trelloMemberId: string | null } }>('/projects/:projectId/members/:userId/trello-member', {
+    schema: {
+      params: { type: 'object', required: ['projectId', 'userId'], properties: { projectId: { type: 'string', format: 'uuid' }, userId: { type: 'string', format: 'uuid' } } },
+      body: { type: 'object', additionalProperties: false, required: ['trelloMemberId'], properties: { trelloMemberId: { anyOf: [{ type: 'null' }, { type: 'string', pattern: '^[a-f0-9]{24}$' }] } } },
+    },
+    onRequest: [app.csrfProtection],
+  }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return reply;
+    const project = await repository.projectForUser(user.id, request.params.projectId);
+    if (!project) return reply.code(404).send({ code: 'NOT_FOUND', message: 'No se encontró el recurso solicitado.', requestId: request.id });
+    const forbidden = async () => {
+      await repository.audit(project.id, user.id, 'auth.members.trello', 'denied', request.params.userId);
+      return reply.code(403).send({ code: 'FORBIDDEN', message: 'Esta operación requiere permisos de gestor.', requestId: request.id });
+    };
+    if (project.role !== 'manager') return forbidden();
+    try {
+      return { members: await repository.setTrelloMemberId(project.id, user, request.params.userId, request.body.trelloMemberId) };
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'FORBIDDEN') return forbidden();
+      if (code === 'NOT_FOUND') return reply.code(404).send({ code, message: 'No se encontró el integrante.', requestId: request.id });
+      throw error;
+    }
+  });
 }

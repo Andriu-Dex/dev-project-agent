@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import type { GitHubOverview, ProjectAccess, ProposalOverview, ReportsOverview, TrackingResponse } from '@dev-project-agent/contracts';
 import { navigate, Icon, pages } from './Workspace';
+import { ForecastPanel } from './PlanningInsights';
 
 const activateCard = (event: KeyboardEvent<HTMLElement>, page: Parameters<typeof navigate>[0]) => {
   if (event.key === 'Enter' || event.key === ' ') {
@@ -310,6 +311,8 @@ export function OverviewPage({ project }: { project: ProjectAccess }) {
           </div>
         </section>
       </div>
+
+      <ForecastPanel projectId={project.id} />
 
       {/* Weekly report shortcut */}
       <section className="report-summary-banner">

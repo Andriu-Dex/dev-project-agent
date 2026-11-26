@@ -3,7 +3,7 @@ import type { TrackingResponse } from '@dev-project-agent/contracts';
 import { TrackingSettings } from './TrackingSettings';
 
 const attention = { immediate: 'Atención inmediata', upcoming: 'Atención próxima', review: 'Revisar datos', none: 'Sin alerta' };
-const findingNames = { overdue: 'Vencimiento superado', due_soon: 'Próximo vencimiento', blocked: 'Bloqueo informado', data_quality: 'Calidad de datos' };
+const findingNames = { overdue: 'Vencimiento superado', due_soon: 'Próximo vencimiento', blocked: 'Bloqueo informado', data_quality: 'Calidad de datos', completed_without_code: 'Completada sin evidencia de código', code_without_progress: 'Código sin avance declarado' };
 const states: Record<string, string> = { pending: 'Pendiente', in_progress: 'En curso', completed: 'Completada declarada', unknown: 'Sin estado válido' };
 const issueNames: Record<string, string> = {
   missing_state: 'Estado ausente', conflicting_state: 'Etiquetas de estado contradictorias', missing_or_conflicting_state: 'Estado sin determinar',

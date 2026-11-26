@@ -6,6 +6,7 @@ import {readCodeCatalog} from '../../integrations/github/code-client.js';
 import type {SupervisionOptions} from '../supervision/worker.js';
 import {enqueueJob} from '../supervision/jobs.js';
 import {assertManager} from '../supervision/access.js';
+import {attachHeartbeat,listHeartbeats} from './heartbeats.js';
 import {OperationError} from './errors.js';
 export {OperationError} from './errors.js';
 
@@ -32,7 +33,7 @@ export class OperationService {
     const row=(await this.database.query<ConfigurationRow>('SELECT * FROM operation_configurations WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];
     const cursor=(await this.database.query('SELECT next_sync,next_code,last_error,updated_at FROM operation_cursors WHERE project_id=$1',[projectId])).rows[0]??null;
     const runs=(await this.database.query('SELECT id,configuration_version,kind,occurrence,status,detail,started_at,finished_at FROM operation_runs WHERE project_id=$1 ORDER BY started_at DESC,id DESC LIMIT 30',[projectId])).rows;
-    return {configuration:row?view(row):initialOperations,cursor,runs,timeZone:'America/Guayaquil',writesEnabled:false};
+    return {configuration:row?view(row):initialOperations,cursor,runs,heartbeats:await listHeartbeats(this.database),timeZone:'America/Guayaquil',writesEnabled:false};
   }
   async configure(projectId:string,actor:AuthUser,values:Omit<OperationConfiguration,'version'>&{expectedVersion:number}) {
     if(!Number.isInteger(values.intervalMinutes)||values.intervalMinutes<5||values.intervalMinutes>10080||!Number.isInteger(values.codeHour)||values.codeHour<0||values.codeHour>23||!Number.isInteger(values.maxFiles)||values.maxFiles<1||values.maxFiles>100||values.codeWithAi&&(!values.consent||!values.model)||values.model&& !/^[a-zA-Z0-9._/:-]{1,100}$/.test(values.model)||values.reasoningEffort&&!['low','medium','high','xhigh','max'].includes(values.reasoningEffort))throw new OperationError('INVALID_REQUEST');
@@ -115,4 +116,4 @@ export class OperationService {
     await this.database.query('UPDATE operation_cursors SET code_inventory=$3,next_code=$4,last_error=NULL WHERE project_id=$1 AND lease_token=$2',[row.project_id,row.lease_token,JSON.stringify(completed),nextDaily(now,row.code_hour,row.code_minute,row.code_days)]);
   }
 }
-export function startOperationWorker(service:OperationService,onError:()=>void){let stopped=false,pending:Promise<unknown>|null=null;const tick=()=>{if(stopped||pending)return;pending=service.tick().catch(onError).finally(()=>{pending=null;});};const timer=setInterval(tick,10_000);tick();return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};}
+export function startOperationWorker(service:OperationService,onError:()=>void){let stopped=false,pending:Promise<unknown>|null=null;const tick=()=>{if(stopped||pending)return;pending=attachHeartbeat(service.database,'operations',()=>service.tick(),onError).finally(()=>{pending=null;});};const timer=setInterval(tick,10_000);tick();return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};}

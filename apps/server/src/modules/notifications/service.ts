@@ -8,10 +8,11 @@ import {assertManager} from '../supervision/access.js';
 import {reportText} from '../reports/service.js';
 import {defaultSettings,deliveryTime,minutes,renderNotification,validateSettings,type NotificationSettings} from './settings.js';
 import {MailError,mailFailure,type MailTransport} from './smtp.js';
+import {attachHeartbeat} from '../operations/heartbeats.js';
 
 interface Configuration {project_id:string;version:number;settings:NotificationSettings;changed_by:string;auth_version:number;changed_at:Date}
 interface Delivery {id:string;project_id:string;configuration_version:number;recipient:string;kind:string;event_ids:string[];attempt_count:number;next_attempt:Date}
-const names:Record<string,string>={overdue:'Actividad vencida',blocked:'Bloqueo informado',due_soon:'Próximo vencimiento',baseline_deviation:'Desviación de planificación',dependency_risk:'Riesgo de dependencia'};
+const names:Record<string,string>={overdue:'Actividad vencida',blocked:'Bloqueo informado',due_soon:'Próximo vencimiento',baseline_deviation:'Desviación de planificación',dependency_risk:'Riesgo de dependencia',completed_without_code:'Completada sin evidencia de código',code_without_progress:'Código sin avance declarado'};
 export class NotificationService {
   constructor(readonly database:TrelloDatabase,readonly transport:MailTransport|null,readonly smtpStatus:string,readonly baseUrl='http://127.0.0.1:5174',private sensitiveValues:string[]=[]){}
   private protect(value:string){for(const secret of this.sensitiveValues)if(secret.length>=8)value=value.split(secret).join('[dato protegido]');return reportText(value);}
@@ -154,4 +155,4 @@ export class NotificationService {
     }
   }
 }
-export function startNotificationWorker(service:NotificationService,onError:()=>void){let pending:Promise<void>|null=null,stopped=false;const tick=()=>{if(stopped||pending)return;pending=service.tick().catch(onError).finally(()=>{pending=null;});};const timer=setInterval(tick,15000);tick();return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};}
+export function startNotificationWorker(service:NotificationService,onError:()=>void){let pending:Promise<void>|null=null,stopped=false;const tick=()=>{if(stopped||pending)return;pending=attachHeartbeat(service.database,'notifications',()=>service.tick(),onError).finally(()=>{pending=null;});};const timer=setInterval(tick,15000);tick();return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};}

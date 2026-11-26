@@ -58,6 +58,14 @@ interface OperationsOverview {
     started_at: string;
     detail: unknown;
   }[];
+  heartbeats?: {
+    worker: 'operations' | 'notifications' | 'assistant' | 'coverage';
+    intervalMs: number;
+    lastSuccessAt: string | null;
+    lastErrorAt: string | null;
+    lastErrorCode: string | null;
+    stale: boolean;
+  }[];
 }
 
 const dates = (value: string | null | undefined) =>
@@ -138,6 +146,13 @@ const resources: Record<string, string> = {
   tracking_policy_version: 'Reglas de seguimiento',
   supervision_job: 'Supervisión',
   report_job: 'Reporte',
+};
+
+const workerNames: Record<string, string> = {
+  operations: 'Programación de supervisión y operaciones',
+  notifications: 'Notificaciones',
+  assistant: 'Flujos del asistente',
+  coverage: 'Cobertura del repositorio',
 };
 
 const fields: Record<string, string> = {
@@ -590,6 +605,30 @@ export function OperationsPage({
                 : 'Horarios en Ecuador'}
             </small>
           </div>
+        </div>
+      </section>
+
+      <section className="service-health-block" aria-labelledby="service-health-heading">
+        <h3 id="service-health-heading">Salud del servicio</h3>
+        <p className="muted">
+          Latidos de los workers de este proceso. Un aviso aparece si no hay un latido correcto en tres intervalos. No
+          acredita Trello, GitHub, SMTP ni el proveedor.
+        </p>
+        <div className="service-health-grid">
+          {(operations?.heartbeats ?? []).map(item => (
+            <article key={item.worker} className={'service-health-card' + (item.stale ? ' is-stale' : '')}>
+              <h4>{workerNames[item.worker] ?? item.worker}</h4>
+              <p>
+                Último latido correcto:{' '}
+                {item.lastSuccessAt ? dates(item.lastSuccessAt) : 'Sin latido registrado'}
+              </p>
+              <p>Intervalo: cada {Math.round(item.intervalMs / 1000)} s</p>
+              <p>Último error: {item.lastErrorCode ?? 'Ninguno'}</p>
+              {item.stale && (
+                <p role="status">El latido supera tres intervalos; el worker puede estar detenido.</p>
+              )}
+            </article>
+          ))}
         </div>
       </section>
 

@@ -17,5 +17,13 @@ export function authConfigFromEnvironment(environment: NodeJS.ProcessEnv): AuthC
       throw new Error('HTTP origins are only allowed for explicit loopback development.');
     }
   }
-  return { sessionSecret, allowedOrigins, secureCookies: !insecureLocal };
+  const publicUrl = environment.APP_PUBLIC_URL?.trim();
+  let publicHttps = false;
+  if (publicUrl) {
+    const parsed = new URL(publicUrl);
+    if (parsed.origin !== publicUrl) throw new Error('APP_PUBLIC_URL must be an HTTP origin without paths or credentials.');
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('APP_PUBLIC_URL must be an HTTP origin without credentials.');
+    publicHttps = parsed.protocol === 'https:';
+  }
+  return { sessionSecret, allowedOrigins, secureCookies: publicHttps || !insecureLocal };
 }

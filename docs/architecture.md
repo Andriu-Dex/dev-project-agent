@@ -13,7 +13,7 @@ La versión local 1.1.0 es un monolito modular: React/TypeScript en el navegador
 | Supervisión | Snapshots, configuración versionada, línea base, indicadores deterministas, alertas e historial. |
 | Propuestas | Ejecutor, Revisor y Aprobador secuenciales; versiones selladas, decisiones humanas y ejecución separada. |
 | Código | Análisis acotado, correcciones, publicación controlada y cobertura progresiva por fragmentos. |
-| Programación | Workers de fuentes, revisión, reportes, notificaciones, cobertura y renovación; coordinación persistida en PostgreSQL. |
+| Programación | Workers de fuentes, revisión, reportes, notificaciones, cobertura y renovación; coordinación persistida en PostgreSQL. Los workers de operaciones, notificaciones, asistente y cobertura registran latidos en `service_heartbeats`. |
 | Proveedores | ChatGPT como principal validado y Ollama opcional, elegidos explícitamente por trabajo; sin fallback automático. |
 | Persistencia | Migraciones, claves compuestas por proyecto, restricciones, auditoría y permisos específicos para el rol de aplicación. |
 

@@ -81,7 +81,8 @@ export function normalizeBoard(value: unknown, boardId: string, operationalLists
     planning.checklists = unique(allChecklists.filter(row => row.idCard === card.id).map(row => ({ id: id(row.id), name: string(row.name),
       items: unique(array(row.checkItems).map(value => { const entry = object(value); if (!['complete', 'incomplete'].includes(string(entry.state))) throw new TrelloError('INVALID_SOURCE');
         return { id: id(entry.id), name: string(entry.name), completedDeclared: entry.state === 'complete' }; })) })));
-    return { id: id(card.id), name: string(card.name), listId, kind, state, labelNames, start, due, dueComplete, archived, memberIds, qualityIssues, planning };
+    const shortLink = typeof card.shortLink === 'string' && /^[a-zA-Z0-9]{8}$/.test(card.shortLink) ? card.shortLink : null;
+    return { id: id(card.id), name: string(card.name), listId, kind, state, labelNames, start, due, dueComplete, archived, memberIds, qualityIssues, shortLink, planning };
   }));
   resolveDependencies(items);
   return { board: { id: boardId, name: string(board.name) }, lists, members, items };

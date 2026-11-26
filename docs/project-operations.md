@@ -31,4 +31,8 @@ Verificación: once pruebas PostgreSQL de configuración, recuperación sin dupl
 
 Si un lote contiene posibles credenciales, la programación aísla los archivos uno por uno. Excluye el archivo sensible por ruta/blob y motivo, sin guardar ni enviar su contenido. La exclusión consume presupuesto de intento, pero no incrementa cobertura revisada. Tanto el modo por archivo como las exclusiones se conservan al reintentar el mismo corte; un trabajo pendiente reutiliza su clave. Los archivos aplazados permanecen explícitos y el resultado es parcial cuando corresponde. Los análisis automáticos registran actor sistema y conservan por separado el gestor que autorizó la programación.
 
+## Salud del servicio
+
+En **Operación** aparece el bloque **Salud del servicio**. Muestra el último latido correcto y el último código de error de cuatro workers del proceso: programación de supervisión y operaciones, notificaciones, flujos del asistente y cobertura. Cada worker actualiza `service_heartbeats` al terminar un ciclo, también cuando no había trabajo. Un aviso aparece si no hay un latido correcto en tres intervalos. Los códigos de error son identificadores fijos; no se registran secretos ni textos del proveedor. El bloque no acredita Trello, GitHub, SMTP ni el modelo.
+
 Actualización del 14/10: Configuración → Automatización centraliza las lecturas y permite elegir los días, hora y minuto de revisión de código; Operación conserva el historial. Las versiones anteriores reciben todos los días/minuto cero y conservan sus cursores. El envío al gestor se configura por separado en [Notificaciones](notifications.md).

@@ -6,6 +6,7 @@ import type {ConnectionBinding} from '../../providers/chatgpt/connection.js';
 import type {ProposalService} from '../proposals/service.js';
 import {evaluationPolicy,readTrackingPolicy} from '../tracking/policy.js';
 import {mappedItem} from '../tracking/rules.js';
+import {isOpenActivity,memberOpenLoad} from '../tracking/load.js';
 import {assertManager} from '../supervision/access.js';
 import {OperationError} from './errors.js';
 
@@ -22,7 +23,6 @@ export interface Explanation {summary:string;recommendedOption:OptionId|'';notes
 interface AlertRow {id:string;item_id:string;code:string;status:string;payload:{finding:ProjectAlertFinding;snapshotId:string;sourceCardHash:string;policyVersion:number;assessment:{impactedItems:{id:string;name:string;due?:string|null}[];cause:{status:string;text:string}}}}
 
 const date=(value:string)=>new Date(value).toLocaleString('es-EC',{timeZone:'America/Guayaquil',dateStyle:'medium',timeStyle:'short'});
-const openActivity=(item:TrelloItem)=>!item.archived&&item.kind==='activity'&&item.state!=='completed';
 
 // Deterministic options: the server computes every date and member so the model never has to invent one.
 export function suggestionOptions(snapshot:TrelloSnapshot,item:TrelloItem,policy:TrackingPolicyResponse,now=new Date()):SuggestionOption[] {
@@ -52,7 +52,7 @@ export function suggestionOptions(snapshot:TrelloSnapshot,item:TrelloItem,policy
   const blocked=(policy.blockedLabels??[]).some(label=>item.labelNames.includes(label));
   if(item.state!=='completed'&&checks.length>0&&checks.every(check=>check.completedDeclared)&&completedLabel&&!blocked)
     options.push({id:'state',title:'Marcar como completada en Trello',detail:`El checklist está cumplido (${checks.length}/${checks.length}); se propondría la etiqueta ${completedLabel} y el vencimiento como cumplido.`,change:{requestedChange:{family:'state',label:completedLabel}}});
-  const load=(memberId:string)=>active.filter(other=>openActivity(other)&&other.memberIds.includes(memberId)).length;
+  const load=(memberId:string)=>memberOpenLoad(snapshot,memberId);
   const assignedLoad=item.memberIds.length?Math.min(...item.memberIds.map(load)):Infinity;
   const candidate=snapshot.members.filter(member=>!item.memberIds.includes(member.id)).map(member=>({member,load:load(member.id)})).sort((a,b)=>a.load-b.load||a.member.displayName.localeCompare(b.member.displayName))[0];
   if(item.state!=='completed'&&candidate&&candidate.load<assignedLoad&&item.memberIds.length<20) {
@@ -76,7 +76,7 @@ export function parseExplanation(raw:unknown,options:SuggestionOption[]):Explana
 }
 
 export class AlertSuggestions {
-  constructor(readonly database:TrelloDatabase,private provider?:AgentProvider,private proposals?:ProposalService) {}
+  constructor(readonly database:TrelloDatabase,private provider?:AgentProvider,readonly proposals?:ProposalService) {}
   private async source(projectId:string,alertId:string,expectedSourceHash?:string) {
     const alert=(await this.database.query<AlertRow>('SELECT id,item_id,code,status,payload FROM project_alerts WHERE project_id=$1 AND id=$2',[projectId,alertId])).rows[0];
     if(!alert)throw new OperationError('NOT_FOUND');

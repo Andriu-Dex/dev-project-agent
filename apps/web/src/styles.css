@@ -9102,3 +9102,57 @@ body:has(.assistant-panel){overflow:hidden}
   border-color: var(--color-accent);
   box-shadow: 0 0 0 1px var(--color-accent);
 }
+
+.service-health-block {
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-bg-surface);
+}
+.service-health-block h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.service-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.service-health-card {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--color-bg-base);
+}
+.service-health-card h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.service-health-card p {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.service-health-card.is-stale {
+  border-color: var(--color-error);
+}
+.service-health-card.is-stale [role='status'] {
+  color: var(--color-error);
+  font-weight: 600;
+}
+
+.forecast-card { margin-top: 24px; }
+.forecast-phase-list, .critical-path-list { margin: 8px 0 12px; padding-left: 20px; }
+.burndown-figure { margin: 12px 0 0; }
+.burndown-figure svg { width: 100%; max-width: 480px; height: auto; display: block; }
+.burndown-planned { fill: var(--color-border); background: var(--color-border); }
+.burndown-remaining { fill: var(--color-accent); background: var(--color-accent); }
+.burndown-label { fill: currentColor; font-size: 10px; }
+.legend-swatch { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 8px; border-radius: 2px; }
+.member-trello-link { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 0.85rem; }
+.burndown-history-title { margin: 12px 0 4px; font-weight: 600; }
+.burndown-line { fill: none; stroke: var(--color-accent); stroke-width: 2; }
+.burndown-point { fill: var(--color-accent); }
+.burndown-ideal { stroke: var(--color-text-muted); stroke-dasharray: 4 3; }

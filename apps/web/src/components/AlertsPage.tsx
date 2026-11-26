@@ -5,6 +5,7 @@ import { Icon, navigate } from './Workspace';
 import { Pagination } from './Pagination';
 import { localDate } from './OverviewPage';
 import { AlertSuggestionPanel } from './AlertSuggestionPanel';
+import { CodeEvidence } from './PlanningInsights';
 
 type Assessment = {
   cause: { status: string; text: string };
@@ -117,6 +118,8 @@ const codeLabels: Record<string, string> = {
   baseline_deviation: 'Desviación de línea base',
   dependency_risk: 'Riesgo de dependencia',
   data_quality: 'Inconsistencia en datos',
+  completed_without_code: 'Completada sin evidencia de código',
+  code_without_progress: 'Código sin avance declarado',
 };
 
 const eventActionLabels: Record<string, { label: string; icon: string; className: string }> = {
@@ -783,6 +786,8 @@ export function AlertsPage({
                   )}
                 </div>
               </section>
+
+              <CodeEvidence projectId={project.id} itemId={detail.item_id} />
 
               {project.canManageProject && detail.status !== 'resolved' && ['overdue', 'due_soon'].includes(detail.code) && (
                 <AlertSuggestionPanel
