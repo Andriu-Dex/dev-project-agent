@@ -45,12 +45,31 @@ export function matchItems(items: TrelloItem[], query: string) {
     .filter(row => row.score === terms.length).map(row => row.item);
 }
 
-export function describeActivity(item: TrelloItem, snapshot: TrelloSnapshot) {
+// A question naming specific facts gets only those facts; anything else gets the full card summary.
+export function describeActivity(item: TrelloItem, snapshot: TrelloSnapshot, question = '') {
   const state = { pending: 'Pendiente', in_progress: 'En curso', completed: 'Completada declarada', unknown: 'Sin clasificar' }[item.state];
   const date = (value: string | null) => value ? new Date(value).toLocaleString('es-EC', { timeZone: 'America/Guayaquil' }) : 'Sin fecha registrada';
   const members = item.memberIds.map(id => snapshot.members.find(member => member.id === id)?.displayName ?? 'Integrante no resuelto');
   const checks = item.planning?.checklists.flatMap(list => list.items) ?? [];
-  return `${excerpt(item.name)}\nEstado: ${state}. Responsables: ${members.length ? members.map(name => excerpt(name, 100)).join(', ') : 'Sin asignación registrada'}.\nInicio: ${date(item.start)}. Vencimiento: ${date(item.due)} (Ecuador).\nEtiquetas: ${item.labelNames.map(label => excerpt(label, 80)).join(', ') || 'Sin etiquetas'}. Checklist declarado: ${checks.filter(check => check.completedDeclared).length}/${checks.length}.` +
+  const facts = {
+    members: `Responsables: ${members.length ? members.map(name => excerpt(name, 100)).join(', ') : 'Sin asignación registrada'}.`,
+    start: `Inicio: ${date(item.start)} (Ecuador).`,
+    due: `Vencimiento: ${date(item.due)} (Ecuador).`,
+    state: `Estado: ${state}.`,
+    labels: `Etiquetas: ${item.labelNames.map(label => excerpt(label, 80)).join(', ') || 'Sin etiquetas'}.`,
+    checklist: `Checklist declarado: ${checks.filter(check => check.completedDeclared).length}/${checks.length}.`,
+  };
+  const asked = normalize(question).replace(normalize(item.name), '');
+  const wanted = ([
+    ['members', /quien|responsable|asignad|encargad|integrante|miembro/],
+    ['start', /inicio|empieza|comienza|empez|comenz|fechas/],
+    ['due', /vencimiento|vence|entrega|plazo|limite|cuando|fechas|termina/],
+    ['state', /estado|avance|complet|termin|pendiente|en curso/],
+    ['labels', /etiqueta/],
+    ['checklist', /checklist|lista de verificacion|subtarea/],
+  ] as const).filter(([, pattern]) => pattern.test(asked)).map(([key]) => facts[key]);
+  if (wanted.length) return `${excerpt(item.name)}\n${wanted.join('\n')}`;
+  return `${excerpt(item.name)}\n${facts.state} ${facts.members}\nInicio: ${date(item.start)}. ${facts.due}\n${facts.labels} ${facts.checklist}` +
     (item.qualityIssues.length ? '\nObservaciones de datos: ' + item.qualityIssues.map(issue => excerpt(issue)).join('; ') : '') +
     '\nEs una lectura guardada; el estado declarado no demuestra aceptación ni explica por sí solo la causa de un retraso.';
 }
@@ -93,18 +112,18 @@ export function requestedScheduleMatches(text:string, values:number[]) {
   return days.length===1 && days[0]===values[0] && times.length===1 && Number(times[0]![1])===values[1] && Number(times[0]![2])===values[2];
 }
 
-export const workflowKinds = ['sync', 'summary', 'report'] as const;
+export const workflowKinds = ['sync', 'baseline', 'summary', 'report'] as const;
 export type WorkflowKind = typeof workflowKinds[number];
-export const workflowLabels: Record<WorkflowKind, string> = { sync: 'Actualizar fuentes y supervisar', summary: 'Consultar alertas actualizadas', report: 'Generar informe local' };
+export const workflowLabels: Record<WorkflowKind, string> = { sync: 'Actualizar fuentes y supervisar', baseline: 'Confirmar nueva línea base', summary: 'Consultar alertas actualizadas', report: 'Generar informe local' };
 export function parseWorkflow(value: string): WorkflowKind[] {
   const steps = value.split(',').map(step => step.trim());
-  if (steps.length < 2 || steps.length > 3 || steps.some(step => !workflowKinds.includes(step as WorkflowKind)) || new Set(steps).size !== steps.length || steps.join(',') !== workflowKinds.filter(step => steps.includes(step)).join(','))
+  if (steps.length < 2 || steps.length > workflowKinds.length || steps.some(step => !workflowKinds.includes(step as WorkflowKind)) || new Set(steps).size !== steps.length || steps.join(',') !== workflowKinds.filter(step => steps.includes(step)).join(','))
     throw Object.assign(new Error('Unsupported workflow.'), { code: 'INVALID_PLAN' });
   return steps as WorkflowKind[];
 }
 
 // Cap the actual UTF-8 payload, including JSON overhead, for local providers too.
-export function boundedContext(core: Record<string, unknown>, records: { cards: unknown[]; members: unknown[]; proposals: unknown[]; code: unknown[]; executions: unknown[] }, budget = 16000) {
+export function boundedContext(core: Record<string, unknown>, records: Record<string, unknown[]>, budget = 16000) {
   const result: Record<string, unknown> = { ...core, limits: { truncated: false, maximumBytes: budget }, ...Object.fromEntries(Object.keys(records).map(key => [key, []])) };
   if (Array.isArray(result.conversation)) {
     const turns=[...result.conversation];
@@ -116,10 +135,10 @@ export function boundedContext(core: Record<string, unknown>, records: { cards: 
   }
   if (Buffer.byteLength(JSON.stringify(result)) > budget) throw Object.assign(new Error('Context too large.'), { code: 'INPUT_TOO_LARGE' });
   // Round-robin prevents a large card catalog from hiding every other resource.
-  const keys = Object.keys(records) as (keyof typeof records)[];
-  for (let index = 0; index < Math.max(...keys.map(key => records[key].length)); index++) {
+  const keys = Object.keys(records);
+  for (let index = 0; index < Math.max(0, ...keys.map(key => records[key]!.length)); index++) {
     for (const key of keys) {
-      const value = records[key][index];
+      const value = records[key]![index];
       if (value === undefined) continue;
       const values = result[key] as unknown[];
       values.push(value);

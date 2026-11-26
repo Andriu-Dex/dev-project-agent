@@ -21,7 +21,7 @@ Abrir la mascota del proyecto. Las consultas básicas no necesitan proveedor. En
 
 - «Revisa la actividad 3.7» y después «¿Quién es responsable?» o «¿Cuál es su vencimiento?» reutilizan una actividad identificada de manera única.
 - Una actividad nueva inexistente en la lectura no se sustituye por la anterior. Varias coincidencias requieren elegir el identificador concreto.
-- **Iniciar otro tema** conserva el historial, excluye el contexto anterior de la siguiente conversación y sus continuaciones, y no cancela secuencias.
+- **Iniciar otro tema** vacía la vista y excluye el contexto anterior de la siguiente conversación y sus continuaciones. El historial se conserva en el servidor y se recupera con **Cargar mensajes anteriores**; al reabrir el chat solo se muestra el tema actual. No cancela secuencias.
 - El modelo recibe hasta ocho intercambios, incluyendo mensajes y respuestas. El contexto tiene un máximo de 16 000 bytes UTF-8; cuando es necesario se omiten intercambios antiguos y recursos, marcándolo en la entrada. No representa memoria ilimitada ni todo el repositorio.
 - Para cambiar una fecha, indicar fecha completa y hora de Ecuador: `4 de noviembre de 2026 a las 18:00` o `2026-11-04 18:00`. El servidor contrasta la fecha/hora interpretada. Si se cambian ambas, identificar **inicio** y **vencimiento** explícitamente. Ante expresiones no reconocidas vuelve a preguntar; no completa horas por su cuenta.
 - Programar reportes requiere día y hora explícitos, por ejemplo `viernes a las 18:00`. Un «sí» ambiguo o una aprobación anterior no concede permisos nuevos.
@@ -30,23 +30,39 @@ Los metadatos enviados pueden contener nombres de integrantes y actividades; se 
 
 ## Respuestas con fuentes
 
-Las consultas de actividades describen estado declarado, responsables, fechas, etiquetas y checklist desde la última lectura guardada. **Fuentes y límites** identifica tarjeta/snapshot, observación y pantalla correspondiente. Consultar no actualiza Trello ni demuestra aceptación formal o la causa de un retraso.
+Las consultas de actividades describen estado declarado, responsables, fechas, etiquetas y checklist desde la última lectura guardada. Una pregunta por un dato concreto («¿Quién es responsable?», «¿Cuándo vence?», «¿Cuál es su estado?») responde solo ese dato; una consulta general muestra la ficha completa. **Fuentes y límites** identifica tarjeta/snapshot, observación y pantalla correspondiente. Consultar no actualiza Trello ni demuestra aceptación formal o la causa de un retraso.
 
 «Busca auditoría» consulta nombres/identificadores de actividades. La búsqueda de código del gestor consulta los cinco análisis recientes disponibles: devuelve archivo, líneas, commit, evidencia y confianza registrados. La búsqueda de informes contrasta identificador, corte y estado de los cinco recientes; no busca su texto completo. Se muestran hasta ocho coincidencias. Es búsqueda léxica acotada, no búsqueda vectorial ni prueba de ausencia en todo el proyecto.
+
+Con un modelo activado, las preguntas que piden explicación o síntesis («¿Por qué se atrasa la 3.6?», «Resume la semana», «¿Qué riesgos hay?») se responden con una redacción del modelo basada únicamente en tarjetas, alertas, informes y propuestas guardados, con un límite de 24 000 bytes. La respuesta se marca como interpretación, no como hecho verificado, y solo cita como fuentes identificadores que existen en esos datos.
+
+## Acciones disponibles desde el chat
+
+Además de las consultas, cambios de Trello, código, reportes y notificaciones ya descritos, el gestor puede preparar desde el chat, siempre con una tarjeta de confirmación:
+
+- **Marcar alerta como atendida** con una nota; sin nota, el asistente la pide. No cambia Trello.
+- **Confirmar nueva línea base** con la última lectura de Trello, por ejemplo después de completar o replanificar el tablero.
+- **Revisión progresiva del repositorio**: consultar estado, preparar inventario, iniciar, pausar o reintentar con la configuración guardada en Código.
+- **Conciliar publicación con GitHub**, que actualiza el estado registrado sin publicar, cerrar ni fusionar.
+
+Reglas de seguimiento, plantillas de reporte, integraciones, usuarios y proveedores se modifican en sus pantallas; el asistente abre la sección correspondiente.
+
+Con ChatGPT, la interpretación usa salida estructurada estricta. Si el servidor rechaza un plan del modelo, el registro del servicio guarda solo un código de motivo (por ejemplo `field_count` o `intent`), nunca el texto generado.
 
 Los enlaces abren la sección correspondiente; todavía no seleccionan automáticamente una tarjeta o hallazgo dentro de esa sección. El servidor compone las respuestas de consulta desde datos guardados; el modelo interpreta la intención y no inventa los hechos mostrados.
 
 ## Secuencias persistentes
 
-Ejemplo: **«Actualiza fuentes, revisa alertas y genera un informe»**, o **Actualizar y reportar**.
+Ejemplo: **«Actualiza fuentes, revisa alertas y genera un informe»**, **«Actualiza fuentes, confirma la línea base y genera un informe»**, o **Actualizar y reportar**.
 
 1. Presenta orden y alcance, sin crear trabajos.
 2. El gestor abre la tarjeta, revisa la descripción y confirma el inicio.
 3. El servidor actualiza fuentes y supervisión mediante el flujo existente. Espera a su finalización correcta.
-4. Consulta el número de alertas activas guardadas.
-5. Solicita el informe con un corte posterior a la actualización y espera su publicación interna.
+4. Si se pidió, confirma una nueva línea base con la lectura resultante de la actualización.
+5. Consulta el número de alertas activas guardadas.
+6. Solicita el informe con un corte posterior a la actualización y espera su publicación interna.
 
-Se admiten subconjuntos ordenados de dos o tres pasos: actualizar fuentes, consultar alertas, generar informe. Actualizar ya incluye supervisión; no se duplican inferencias. Otros órdenes o mezclas no admitidas requieren aclaración. No es una automatización general de cualquier instrucción.
+Se admiten subconjuntos ordenados de dos a cuatro pasos: actualizar fuentes, confirmar línea base, consultar alertas, generar informe. Actualizar ya incluye supervisión; no se duplican inferencias. Otros órdenes o mezclas no admitidas requieren aclaración. No es una automatización general de cualquier instrucción.
 
 El worker comprueba secuencias cada cinco segundos. Plan, claves, referencias y resultados quedan en PostgreSQL por usuario/proyecto. Cerrar o recargar conserva la secuencia; servicio y PostgreSQL deben continuar encendidos. Tras reiniciar se retoma la observación de los mismos trabajos. Una clave de confirmación no puede usarse para otro plan y confirmar otra vez el mismo plan no crea otra secuencia.
 
@@ -54,7 +70,7 @@ Un fallo, resultado parcial, informe en borrador, conflicto o cambio de autorida
 
 **Detener pasos siguientes** pide confirmación y evita pasos nuevos; no cancela un trabajo ya registrado. Su resultado y los avisos ya configurados pueden completarse. **Última comprobación** es la consulta del coordinador, no evidencia de avance interno del proveedor. La barra es indeterminada.
 
-Estas secuencias nunca aprueban propuestas, ejecutan cambios en Trello, publican/cierran PRs ni modifican configuraciones. La actualización sí guarda fuentes, supervisión y alertas locales. Las notificaciones previamente habilitadas pueden avisar de alertas o informes según sus reglas; se advierte al confirmar.
+Estas secuencias nunca aprueban propuestas, ejecutan cambios en Trello, publican/cierran PRs ni modifican configuraciones. La línea base, cuando se incluye, es un registro local confirmado al aceptar el plan. La actualización sí guarda fuentes, supervisión y alertas locales. Las notificaciones previamente habilitadas pueden avisar de alertas o informes según sus reglas; se advierte al confirmar.
 
 ## Criterios de aceptación de esta ampliación
 

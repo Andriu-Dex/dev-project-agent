@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { TrelloDatabase } from '../../integrations/trello/service.js';
 import type { AuthUser } from '../auth/repository.js';
 import { assertManager } from '../supervision/access.js';
+import { confirmBaseline, latestBaseline } from '../supervision/baseline.js';
 import { enqueueJob } from '../supervision/jobs.js';
 import type { ReportService } from '../reports/service.js';
 import { parseWorkflow, workflowLabels, type WorkflowKind } from './conversation.js';
@@ -54,6 +55,13 @@ export class AssistantWorkflows {
         else if (step.kind === 'summary') {
           const alerts = (await client.query<{count:number}>("SELECT count(*)::int AS count FROM project_alerts WHERE project_id=$1 AND status<>'resolved'",[run.project_id])).rows[0]!;
           step.output=`${alerts.count} alertas activas en la consulta guardada. Revisa Alertas para ver sus evidencias.`;
+          step.status='succeeded';
+        } else if (step.kind === 'baseline') {
+          // Uses the reading left by the preceding sync step, so the plan the manager confirmed is the one measured.
+          const latest = (await client.query<{id:string}>('SELECT id FROM trello_snapshots WHERE project_id=$1 ORDER BY imported_at DESC,id DESC LIMIT 1',[run.project_id])).rows[0];
+          if (!latest) throw Object.assign(new Error('No reading.'),{code:'CONFLICT'});
+          const confirmed = await confirmBaseline(this.database,run.project_id,actor,(await latestBaseline(client,run.project_id))?.version ?? 0,latest.id);
+          step.output=`Línea base v${confirmed.version} confirmada con la lectura de Trello más reciente.`;
           step.status='succeeded';
         } else if (!step.jobId) {
           const job = step.kind === 'sync' ? await enqueueJob(this.database,run.project_id,actor,'full',step.requestKey) : await this.reports.request(run.project_id,actor,step.requestKey);

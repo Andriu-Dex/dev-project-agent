@@ -96,7 +96,13 @@ export async function listModels(accessToken:string,fetcher:typeof fetch=fetch) 
   if(!visible.length)throw new ProviderValidationError('NO_AVAILABLE_MODELS');
   return visible.slice(0,100).map(value=>({slug:value.slug,displayName:typeof value.display_name==='string'?value.display_name.slice(0,120):value.slug,...(supportedEfforts(value.slug).length?{reasoningEfforts:supportedEfforts(value.slug)}:{})}));
 }
-export async function inferJson(accessToken:string,model:string,instructions:string,input:string,fetcher:typeof fetch=fetch,signal?:AbortSignal,effort:ReasoningEffort|null=null) {
+// Strict structured outputs reject some JSON Schema length/format keywords; the server still validates them after parsing.
+export function strictOutputSchema(schema:unknown):unknown {
+  if(Array.isArray(schema))return schema.map(strictOutputSchema);
+  if(!schema||typeof schema!=='object')return schema;
+  return Object.fromEntries(Object.entries(schema).filter(([key])=>!['maxLength','minLength','format'].includes(key)).map(([key,value])=>[key,strictOutputSchema(value)]));
+}
+export async function inferJson(accessToken:string,model:string,instructions:string,input:string,fetcher:typeof fetch=fetch,signal?:AbortSignal,effort:ReasoningEffort|null=null,schema?:object) {
   if(effort&&!supportedEfforts(model).includes(effort))throw new ProviderValidationError('UNSUPPORTED_EFFORT');
   if(!/^[a-zA-Z0-9_.:-]{1,100}$/.test(model)||Buffer.byteLength(instructions)>12_000)throw new ProviderValidationError('INVALID_REQUEST');
   if(Buffer.byteLength(input)>inferenceInputBytes)throw new ProviderValidationError('INPUT_TOO_LARGE');
@@ -104,7 +110,7 @@ export async function inferJson(accessToken:string,model:string,instructions:str
   const timeout=AbortSignal.timeout(inferenceTimeoutMs),requestSignal=signal?AbortSignal.any([signal,timeout]):timeout;
   try {
     const response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',redirect:'error',signal:requestSignal,headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},
-      body:JSON.stringify({model,instructions,input:[{role:'user',content:input}],store:false,stream:true,...(effort?{reasoning:{effort}}:{})})});
+      body:JSON.stringify({model,instructions,input:[{role:'user',content:input}],store:false,stream:true,...(effort?{reasoning:{effort}}:{}),...(schema?{text:{format:{type:'json_schema',name:'structured_output',strict:true,schema:strictOutputSchema(schema)}}}:{})})});
     if(response.status===401)throw new ProviderValidationError('AUTHORIZATION_EXPIRED');
     if(response.status===429)throw new ProviderValidationError('USAGE_LIMIT');
     if(!response.ok||!response.body)throw new ProviderValidationError('INFERENCE_UNAVAILABLE');

@@ -29,6 +29,15 @@ describe('Official ChatGPT validation contract',()=>{
     const request=JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
     expect(request.input[0].content).toBe(input);expect(request).toMatchObject({store:false,stream:true});
   });
+  it('sends a strict structured-output schema only when one is supplied',async()=>{
+    const stream='data: {"type":"response.output_text.delta","delta":"{}"}\n\ndata: {"type":"response.completed"}\n\n';
+    const fetcher=vi.fn<typeof fetch>().mockImplementation(async()=>new Response(stream));
+    await inferJson('synthetic','gpt-6.1-sol','instructions','{}',fetcher,undefined,null,{type:'object',additionalProperties:false,required:['a'],properties:{a:{type:'string',maxLength:10,format:'uuid'}}});
+    await inferJson('synthetic','gpt-6.1-sol','instructions','{}',fetcher);
+    const [strict,plain]=fetcher.mock.calls.map(call=>JSON.parse(String(call[1]!.body)));
+    expect(strict.text.format).toEqual({type:'json_schema',name:'structured_output',strict:true,schema:{type:'object',additionalProperties:false,required:['a'],properties:{a:{type:'string'}}}});
+    expect(plain.text).toBeUndefined();
+  });
   it('rejects oversized UTF-8 input before transport and preserves a safe size error',async()=>{
     const fetcher=vi.fn<typeof fetch>();
     await expect(inferJson('synthetic','gpt-6.1-sol','instructions','á'.repeat(inferenceInputBytes/2+1),fetcher)).rejects.toMatchObject({code:'INPUT_TOO_LARGE'});

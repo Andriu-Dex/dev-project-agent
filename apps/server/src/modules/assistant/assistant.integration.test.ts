@@ -16,6 +16,7 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Conversational permis
     beforeEach(()=>{remoteAddress='127.0.1.'+(++addressIndex);});
     let modelCalls = 0, captured = '';
     let modelOutput:unknown={ intent: 'run_shell', command: 'delete', section: 'overview' };
+    let capturedOptions:unknown=null;
     beforeAll(async () => {
         pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
         client = await pool.connect();
@@ -29,7 +30,7 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Conversational permis
         const board=boardFixture();board.cards[0]!.name='3.7 Auditoría sintética';
         await client.query('INSERT INTO trello_connections(project_id,board_id,operational_list_ids) VALUES($1,$2,$3)',[projectId,boardId,JSON.stringify([listId])]);
         await client.query("INSERT INTO trello_snapshots(project_id,source,observed_at,imported_at,data,changes) VALUES($1,'api',clock_timestamp(),clock_timestamp(),$2,'[]')",[projectId,JSON.stringify(normalizeBoard(board,boardId,[listId]))]);
-        const provider = { ensureConnection: async () => { }, connections: { credentials: () => ({ entry: {} }) }, generate: async (...args:unknown[]) => { modelCalls++;captured=String(args[5]); return { model: 'synthetic', durationMs: 1, usage: { input_tokens: 1 }, output: modelOutput }; } } as unknown as AgentProvider;
+        const provider = { ensureConnection: async () => { }, connections: { credentials: () => ({ entry: {} }) }, generate: async (...args:unknown[]) => { modelCalls++;captured=String(args[5]);capturedOptions=args[6]; return { model: 'synthetic', durationMs: 1, usage: { input_tokens: 1 }, output: Array.isArray(modelOutput) ? modelOutput.shift() : modelOutput }; } } as unknown as AgentProvider;
         app = buildApp({ checkDatabase: async () => { }, auth: { database, sessionSecret: randomBytes(48).toString('hex'), allowedOrigins: [origin], secureCookies: false, assistantProvider: provider, assistantWorkflows:new AssistantWorkflows(database,new ReportService(database)) } });
         const cookie = (response: any) => String((Array.isArray(response.headers['set-cookie']) ? response.headers['set-cookie'] : [response.headers['set-cookie']]).at(-1)).split(';')[0]!;
         async function session(role: string) { const anonymous = await app.inject({remoteAddress, method: 'GET', url: '/api/v1/session' }); const response = await app.inject({remoteAddress, method: 'POST', url: '/api/v1/session/login', headers: { origin, cookie: cookie(anonymous), 'x-csrf-token': anonymous.json().csrfToken }, payload: { login: login + '-' + role, password } }); expect(response.statusCode).toBe(200); return { origin, cookie: cookie(response), 'x-csrf-token': response.json().csrfToken }; }
@@ -69,6 +70,30 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Conversational permis
         const response=await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Mueve 3.7 al 2026-11-04',model:'synthetic',consent:true,requestKey:randomUUID()}});
         expect(response.statusCode).toBe(200);expect(response.json().context.pendingRequest).toContain('2026-11-04');
         expect(response.json().cards.every((card:any)=>!card.path)).toBe(true);
+        modelOutput={intent:'run_shell',command:'delete',section:'overview'};
+    });
+    it('prepares a new baseline from the latest reading as a separate confirmation and enforces the strict plan schema',async()=>{
+        modelOutput={intent:'baseline',target:'',value:'',date:'',start:'',section:'operations'};
+        const response=await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Ya terminé el plan, confirma una nueva línea base',newTopic:true,model:'synthetic',consent:true,requestKey:randomUUID()}});
+        expect(response.statusCode).toBe(200);expect(capturedOptions).toMatchObject({strictSchema:true});
+        const snapshot=(await client.query('SELECT id FROM trello_snapshots WHERE project_id=$1 ORDER BY imported_at DESC LIMIT 1',[projectId])).rows[0].id;
+        const card=response.json().cards.find((row:any)=>row.path?.endsWith('/baseline-versions'));
+        expect(card.body).toEqual({expectedVersion:0,snapshotId:snapshot});expect(card.idempotency).toBe(false);
+        expect((await client.query('SELECT count(*)::int AS count FROM baseline_versions WHERE project_id=$1',[projectId])).rows[0].count).toBe(0);
+        modelOutput={intent:'run_shell',command:'delete',section:'overview'};
+    });
+    it('writes a grounded explanation that only cites supplied sources and never prepares actions',async()=>{
+        modelOutput=[{intent:'explain',target:'',value:'',date:'',start:'',section:'planning'},{answer:'La actividad 3.7 está declarada por el equipo; no hay evidencia de aceptación.',sourceIds:['d'.repeat(24),'invented-id']}];
+        const response=await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'¿Por qué podría retrasarse la 3.7?',newTopic:true,model:'synthetic',consent:true,requestKey:randomUUID()}});
+        expect(response.statusCode).toBe(200);
+        expect(response.json().text).toContain('La actividad 3.7 está declarada');expect(response.json().text).toContain('no un hecho verificado');
+        expect(response.json().evidence.map((row:any)=>row.id)).toEqual(['d'.repeat(24)]);
+        expect(response.json().cards.every((card:any)=>!card.path)).toBe(true);
+        expect(JSON.parse(captured).cards[0].members).toEqual(['Test member']);
+        modelOutput=[{intent:'explain',target:'',value:'',date:'',start:'',section:'planning'},{answer:'Sin fuentes',extra:true}];
+        expect((await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Resume la semana',model:'synthetic',consent:true,requestKey:randomUUID()}})).statusCode).toBe(409);
+        modelOutput={intent:'alert_ack',target:randomUUID(),value:'Ya se habló con el equipo',date:'',start:'',section:'alerts'};
+        expect((await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Marca la alerta como atendida',model:'synthetic',consent:true,requestKey:randomUUID()}})).json().code).toBe('INVALID_TARGET');
         modelOutput={intent:'run_shell',command:'delete',section:'overview'};
     });
     it('requires an owned saved plan and a separate CSRF-protected confirmation for a sequence',async()=>{

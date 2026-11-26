@@ -89,11 +89,11 @@ export class ChatGPTService {
     this.connections.disconnectAccount(binding);const confirmed=await this.vault?.disconnect(binding)??false;
     await this.audit(binding,'provider.disconnect',confirmed?'succeeded':'failed',binding.projectId);return {remoteRevocationConfirmed:confirmed};
   }
-  async generate(binding:ConnectionBinding,actor:AuthUser,model:string,effort:ReasoningEffort|null,instructions:string,input:string) {
+  async generate(binding:ConnectionBinding,actor:AuthUser,model:string,effort:ReasoningEffort|null,instructions:string,input:string,schema?:object) {
     await assertManager(this.options.database,binding.projectId,actor);
     await this.ensureConnection(binding);
     const before=this.connections.credentials(binding,model);
-    const response=await inferJson(before.token,model,instructions,input,this.options.fetcher,before.signal,effort);
+    const response=await inferJson(before.token,model,instructions,input,this.options.fetcher,before.signal,effort,schema);
     await assertManager(this.options.database,binding.projectId,actor);
     if(this.connections.credentials(binding,model).entry!==before.entry)throw new ProviderValidationError('AUTHORIZATION_CANCELLED');
     return response;

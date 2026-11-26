@@ -1,4 +1,5 @@
-import {assistantInstructions,basicPlan,baseSchema,parseAssistantPlan} from './planning.js';
+import {assistantInstructions,basicPlan,baseSchema,explainInstructions,explainSchema,parseAssistantPlan,parseExplanation} from './planning.js';
+import { latestBaseline } from '../supervision/baseline.js';
 export {parseAssistantPlan} from './planning.js';
 import {boundedContext,conversationHistory,describeActivity,excerpt,requestedDatesMatch,requestedScheduleMatches,namesNewResource,matchItems,normalize,parseWorkflow,workflowLabels,type ConversationContext,type Evidence} from './conversation.js';
 import { randomUUID } from 'node:crypto';
@@ -18,6 +19,8 @@ export interface AssistantCard {
     requiresReason?: boolean;
     requiresConsent?: boolean;
     kind?: 'approve' | 'execute' | 'prepare' | 'configure';
+    /** false for endpoints guarded by an expected version or hash that do not accept a request key. */
+    idempotency?: false;
 }
 export interface AssistantResponse {
     text: string;
@@ -140,6 +143,8 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                     code: string;
                     count: number;
                 }>("SELECT code,count(*)::int AS count FROM project_alerts WHERE project_id=$1 AND status<>'resolved' GROUP BY code", [project.id])).rows;
+                const alertRows = (await db.query<{ id: string; code: string; status: string; item_id: string | null; hash: string | null; first_seen: Date }>(
+                    "SELECT id,code,status,item_id,payload->>'sourceCardHash' AS hash,first_seen FROM project_alerts WHERE project_id=$1 AND status<>'resolved' ORDER BY last_seen DESC,id LIMIT 50", [project.id])).rows;
                 const codeOverview = project.canManageProject ? await options.codeReview?.overview(project.id) : null;
                 const codeAnalyses = codeOverview ? await Promise.all(codeOverview.analyses.slice(0, 5).map(row => options.codeReview!.analysis(project.id, row.id))) : [];
                 const executions = (await db.query("SELECT e.id,e.status,v.context->'card'->>'name' AS name FROM execution_jobs e JOIN proposal_versions v ON v.project_id=e.project_id AND v.proposal_id=e.proposal_id AND v.version=e.version WHERE e.project_id=$1 ORDER BY e.created_at DESC LIMIT 20", [project.id])).rows;
@@ -156,18 +161,20 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                 const requestText = previousContext.pendingRequest ? previousContext.pendingRequest.slice(0,Math.max(0,1850-body.text.length)) + '\nAclaración del usuario: ' + body.text : body.text;
                 let plan: ReturnType<typeof parseAssistantPlan> = { intent: 'summary', target: '', value: '', date: '', start: '', section: 'overview' }, usage: Record<string, number> | null = null;
                 const text = body.text.toLowerCase();
+                const binding = { projectId: project.id, userId: actor.id, authVersion: actor.auth_version, sessionId: request.session.sessionId };
+                const itemName = (id: string | null) => items.find(item => item.id === id)?.name ?? 'Actividad no disponible en la lectura';
                 if (body.model) {
                     if (!project.canManageProject || !body.consent || !options.assistantProvider)
                         throw new Error('CONSENT_REQUIRED');
-                    const binding = { projectId: project.id, userId: actor.id, authVersion: actor.auth_version, sessionId: request.session.sessionId };
                     await options.assistantProvider.ensureConnection(binding, body.model);
                     const response = await options.assistantProvider.generate(binding, actor, body.model, body.reasoningEffort ?? null, assistantInstructions, boundedContext({ request: excerpt(body.text,2000), project: excerpt(project.name), now: new Date().toISOString(), timeZone:'America/Guayaquil', conversation: history, focus:focus?.id ?? null, pendingRequest:previousContext.pendingRequest ?? null, sourceObservedAt:snapshot?.observed_at.toISOString() ?? null }, {
                         cards: [...(focus ? [focus] : []),...items.filter(item=>item.id!==focus?.id && !item.archived && item.kind!=='reference')].map(item=>({id:item.id,name:excerpt(item.name,140),start:item.start,due:item.due,memberIds:item.memberIds,labels:item.labelNames.map(label=>excerpt(label,60))})),
                         members:(snapshot?.data.members ?? []).map(member=>({id:member.id,name:excerpt(member.displayName,80)})),
                         proposals:proposalRows.map(row=>({...row,name:excerpt(row.name,120),goal:excerpt(row.goal,160)})),
                         executions:executions.map(row=>({id:row.id,status:row.status,name:excerpt(row.name,100)})),
+                        alerts:alertRows.map(row=>({id:row.id,code:row.code,status:row.status,card:excerpt(itemName(row.item_id),120)})),
                         code:codeOverview ? [...codeAnalyses.filter(row=>row!==null).map(row=>({type:'analysis',id:row.id,status:row.status,paths:row.source?.files.slice(0,5).map(file=>file.path),findings:row.result?.findings.slice(0,5).map(finding=>({id:finding.id,path:finding.path,title:excerpt(finding.title,120)}))})),...codeOverview.proposals.slice(0,5).map(row=>({type:'proposal',id:row.id,version:row.version,state:row.state})),...codeOverview.publications.slice(0,5).map(row=>({type:'publication',id:row.id,status:row.status}))] : []
-                    }), { schema: baseSchema });
+                    }), { schema: baseSchema, strictSchema: true });
                     plan = parseAssistantPlan(response.output);
                     usage = response.usage;
                 }
@@ -175,7 +182,7 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                 if (['activity','dates','priority','members','state'].includes(plan.intent) && focus && (matches.length===1 || !plan.target)) plan.target=focus.id;
                 const response: AssistantResponse = { messageId:randomUUID(), text: '', cards: [], evidence:[], observedAt: new Date().toISOString(), usage, context:focus ? {target:focus.id} : {} };
                 const persist = async () => {
-                    for (const card of response.cards) if (card.path && card.method === 'POST') card.body = { ...card.body, requestKey: randomUUID() };
+                    for (const card of response.cards) if (card.path && card.method === 'POST' && card.idempotency !== false) card.body = { ...card.body, requestKey: randomUUID() };
                     const inserted = await db.query('INSERT INTO assistant_messages(id,project_id,user_id,request_key,input,response) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING response',[response.messageId,project.id,actor.id,body.requestKey,input,JSON.stringify(response)]);
                     if(inserted.rows.length) return response;
                     const saved=(await db.query<{input:string;response:AssistantResponse}>('SELECT input,response FROM assistant_messages WHERE project_id=$1 AND user_id=$2 AND request_key=$3',[project.id,actor.id,body.requestKey])).rows[0];
@@ -190,7 +197,7 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                 const run = (await db.query<{
                     id: string;
                 }>('SELECT id FROM supervision_runs WHERE project_id=$1 ORDER BY created_at DESC LIMIT 1', [project.id])).rows[0];
-                if(!['activity','dates','priority','members','state','clarify'].includes(plan.intent)) response.context={};
+                if(!['activity','dates','priority','members','state','clarify','explain'].includes(plan.intent)) response.context={};
                 if(['activity','dates','priority','members','state'].includes(plan.intent) && !focus && !matches.length && /\b(?:su|sus|ella|esa|misma|anterior)\b|quien.*responsable/.test(normalize(body.text))) {
                     plan={...plan,intent:'clarify',value:'¿A qué actividad te refieres? Indica el nombre o identificador para establecer el tema de esta consulta.'};
                 }
@@ -215,7 +222,7 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                         response.context={pendingRequest:requestText.slice(0,2000)};
                     } else {
                         response.context={target:item.id};
-                        response.text=describeActivity(item,snapshot.data);
+                        response.text=describeActivity(item,snapshot.data,body.text);
                         response.evidence=[{id:snapshot.id,label:excerpt(item.name),section:'planning',observedAt:snapshot.observed_at.toISOString(),detail:`Tarjeta ${item.id}. Lectura guardada de Trello; consultar no la actualiza.`}];
                         response.suggestions=['¿Quién es responsable?','¿Cuál es su vencimiento?','Ver alertas'];
                     }
@@ -369,6 +376,81 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                     response.text = 'Se analizarán únicamente los archivos seleccionados en el commit actual. La revisión no ejecuta scripts del repositorio.';
                     prepare({ title: 'Analizar código seleccionado', description: paths.join('\n'), section: 'code', path: root + '/code-review/analyses', method: 'POST', body: { paths, expectedHead: catalog.head, mode: 'files', withAi: true, consent: true, model: body.model, ...(body.reasoningEffort ? { reasoningEffort: body.reasoningEffort } : {}) }, requiresConsent: true, kind: 'prepare' });
                 }
+                else if (plan.intent === 'alert_ack') {
+                    const alert = alertRows.find(row => row.id === plan.target);
+                    if (!alert || !alert.hash)
+                        throw new Error('INVALID_TARGET');
+                    const note = plan.value.trim();
+                    if (note.length < 3) {
+                        response.text = '¿Qué nota deseas registrar al marcar esta alerta como atendida? Por ejemplo, la acción tomada o el motivo.';
+                        response.context = { pendingRequest: requestText.slice(0, 2000) };
+                        return persist();
+                    }
+                    response.text = 'Marcar la alerta como atendida registra tu nota en su historial. No cambia Trello ni demuestra que la causa esté resuelta.';
+                    prepare({ title: 'Marcar alerta como atendida', description: `Alerta: ${display(alert.code)} · ${excerpt(itemName(alert.item_id))}\nNota: ${excerpt(note, 2000)}`, section: 'alerts', path: root + `/alerts/${alert.id}/acknowledge`, method: 'POST', body: { note: note.slice(0, 2000), expectedSourceHash: alert.hash }, kind: 'configure', idempotency: false });
+                }
+                else if (plan.intent === 'baseline') {
+                    if (!snapshot)
+                        throw new Error('NO_SOURCE');
+                    const current = (await latestBaseline(db, project.id))?.version ?? 0;
+                    const observed = localDate(snapshot.observed_at.toISOString());
+                    response.text = `La línea base vigente es v${current}. Se confirmará v${current + 1} con la lectura de Trello del ${observed}; las diferencias se medirán desde esa referencia. Si cambiaste Trello después, actualiza las fuentes antes de confirmar.`;
+                    prepare({ title: 'Confirmar nueva línea base', description: `Línea base actual: v${current}\nNueva: v${current + 1}\nLectura de Trello: ${observed} (${items.filter(item => !item.archived && item.kind !== 'reference').length} elementos)`, section: 'operations', path: root + '/baseline-versions', method: 'POST', body: { expectedVersion: current, snapshotId: snapshot.id }, kind: 'configure', idempotency: false });
+                }
+                else if (plan.intent === 'coverage') {
+                    if (!options.coverage || !project.canManageProject)
+                        throw new Error('FORBIDDEN');
+                    const action = plan.value.trim() || 'status';
+                    const titles: Record<string, string> = { inventory: 'Preparar inventario del repositorio', start: 'Iniciar revisión progresiva', pause: 'Pausar revisión progresiva', retry: 'Reintentar archivos fallidos' };
+                    if (action !== 'status' && !titles[action])
+                        throw Object.assign(new Error('Unsupported coverage action.'), { code: 'INVALID_PLAN', reason: 'coverage_action' });
+                    const overview = await options.coverage.overview(project.id);
+                    response.text = `Revisión progresiva del repositorio: ${overview.counts.reviewed} revisados, ${overview.counts.pending} pendientes, ${overview.counts.reviewing} en revisión, ${overview.counts.failed} fallidos y ${overview.counts.outdated} desactualizados.` + (action === 'status' ? '' : ' Usará la configuración guardada en Código; no modifica GitHub.');
+                    navigate('code', 'Consultar cobertura del repositorio');
+                    if (action !== 'status')
+                        prepare({ title: titles[action]!, description: `Revisión del inventario: ${overview.revision}.`, section: 'code', path: root + '/code-review/coverage/' + (action === 'inventory' ? 'inventory' : 'control'), method: 'POST', body: action === 'inventory' ? { expectedRevision: overview.revision } : { expectedRevision: overview.revision, action }, kind: 'configure', idempotency: false });
+                }
+                else if (plan.intent === 'publication_reconcile') {
+                    const publication = codeOverview?.publications.find(row => row.id === plan.target);
+                    if (!publication)
+                        throw new Error('INVALID_TARGET');
+                    response.text = 'Consultaré GitHub y actualizaré el estado registrado de esta publicación. No publica, cierra ni fusiona nada.';
+                    prepare({ title: 'Conciliar publicación con GitHub', description: `Publicación ${publication.id} · estado registrado: ${display(publication.status)}`, section: 'code', path: root + `/code-review/publications/${publication.id}/reconcile`, method: 'POST', body: {}, kind: 'configure', idempotency: false });
+                }
+                else if (plan.intent === 'explain') {
+                    if (!body.model || !options.assistantProvider) {
+                        response.text = 'Para redactar una explicación con los datos del proyecto, activa un modelo en las preferencias del asistente. Mientras tanto puedes consultar actividades, alertas o reportes.';
+                        navigate(plan.section);
+                        return persist();
+                    }
+                    const facts = (item: typeof items[number]) => {
+                        const checks = item.planning?.checklists.flatMap(list => list.items) ?? [];
+                        return { id: item.id, name: excerpt(item.name, 140), kind: item.kind, state: item.state, start: item.start, due: item.due, dueComplete: item.dueComplete,
+                            members: item.memberIds.map(id => excerpt(snapshot?.data.members.find(member => member.id === id)?.displayName ?? 'No resuelto', 80)),
+                            labels: item.labelNames.map(label => excerpt(label, 60)), checklist: `${checks.filter(check => check.completedDeclared).length}/${checks.length}`, qualityIssues: item.qualityIssues.slice(0, 5) };
+                    };
+                    // Cards with active alerts go first so a tight budget keeps the most relevant evidence.
+                    const alerted = new Set(alertRows.map(row => row.item_id));
+                    const ordered = [...(focus ? [focus] : []), ...items.filter(item => item.id !== focus?.id && !item.archived && item.kind !== 'reference').sort((a, b) => Number(alerted.has(b.id)) - Number(alerted.has(a.id)))];
+                    const explained = await options.assistantProvider.generate(binding, actor, body.model, body.reasoningEffort ?? null, explainInstructions, boundedContext({ request: excerpt(requestText, 2000), project: excerpt(project.name), now: new Date().toISOString(), timeZone: 'America/Guayaquil', conversation: history, sourceObservedAt: snapshot?.observed_at.toISOString() ?? null }, {
+                        cards: ordered.map(facts),
+                        alerts: alertRows.map(row => ({ id: row.id, code: row.code, status: row.status, cardId: row.item_id, card: excerpt(itemName(row.item_id), 120), since: row.first_seen.toISOString() })),
+                        reports: recent.map(row => ({ id: row.id, cutoff: row.cutoff.toISOString(), status: row.status })),
+                        proposals: proposalRows.map(row => ({ id: row.id, state: row.state, name: excerpt(row.name, 120) })),
+                    }, 24000), { schema: explainSchema, strictSchema: true });
+                    const explanation = parseExplanation(explained.output);
+                    response.usage = explained.usage;
+                    response.text = excerpt(explanation.answer, 1800) + '\n\nRedactado por el modelo con la lectura guardada del proyecto; es una interpretación, no un hecho verificado. Revisa las fuentes antes de decidir.';
+                    response.evidence = explanation.sourceIds.flatMap((id): Evidence[] => {
+                        const item = items.find(row => row.id === id), alert = alertRows.find(row => row.id === id), report = recent.find(row => row.id === id);
+                        if (item && snapshot) return [{ id: item.id, label: excerpt(item.name), section: 'planning', observedAt: snapshot.observed_at.toISOString(), detail: describeActivity(item, snapshot.data) }];
+                        if (alert) return [{ id: alert.id, label: 'Alerta: ' + display(alert.code), section: 'alerts', observedAt: alert.first_seen.toISOString(), detail: excerpt(itemName(alert.item_id)) }];
+                        if (report) return [{ id: report.id, label: 'Informe ' + localDate(report.cutoff.toISOString()), section: 'reports', observedAt: report.cutoff.toISOString(), detail: display(report.status) }];
+                        return [];
+                    }).slice(0, 8);
+                    if (focus) response.context = { target: focus.id };
+                    navigate(plan.section);
+                }
                 else {
                     const item = snapshot?.data.items.find(item => item.id === plan.target && !item.archived && item.kind !== 'reference');
                     if (!item || !body.model)
@@ -409,8 +491,9 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
         }
         catch (error) {
             const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : 'ASSISTANT_UNAVAILABLE';
-            app.log.warn({requestId:request.id,code:/^[A-Z0-9_]{1,40}$/.test(code)?code:'ASSISTANT_UNAVAILABLE'},'Assistant request did not complete.');
-            const messages: Record<string, string> = { '42P01':'Falta actualizar la base local. Detén el servicio, ejecuta npm run db:migrate y vuelve a iniciarlo.', CONSENT_REQUIRED:'Selecciona un modelo y autoriza el envío en las preferencias del asistente.', INVALID_TARGET:'No encontré ese recurso en este proyecto o conversación. Indica el nombre o identificador actual.', INVALID_PLAN:'La interpretación no tiene un alcance seguro. Describe una sola acción o la secuencia de actualizar fuentes, consultar alertas y generar informe.', MODEL_REQUIRED:'Selecciona un modelo para preparar esta acción.', NO_SOURCE:'Falta una supervisión guardada. Actualiza las fuentes y vuelve a revisar.', CONFLICT:'La solicitud entra en conflicto con el estado actual. Consulta su historial antes de reintentar.', USAGE_LIMIT: 'El proveedor alcanzó su límite de uso. Espera o revisa tu plan; no se cambió de proveedor.', CONNECTION_REQUIRED: 'Conecta el proveedor en Configuración y vuelve a enviar la solicitud.', AUTHORIZATION_EXPIRED: 'La autorización del proveedor venció; vuelve a conectarlo.', MODEL_NOT_AVAILABLE: 'El modelo seleccionado no está disponible. Selecciona otro explícitamente.', INPUT_TOO_LARGE: 'El contexto supera el límite del modelo. Reduce el alcance o utiliza las pantallas del proyecto.', SENSITIVE_CONTEXT: 'Retira las posibles credenciales de tu mensaje.' };
+            const reason = error && typeof error === 'object' && 'reason' in error && /^[a-z_]{1,40}$/.test(String(error.reason)) ? String(error.reason) : undefined;
+            app.log.warn({requestId:request.id,code:/^[A-Z0-9_]{1,40}$/.test(code)?code:'ASSISTANT_UNAVAILABLE',...(reason?{reason}:{})},'Assistant request did not complete.');
+            const messages: Record<string, string> = { '42P01':'Falta actualizar la base local. Detén el servicio, ejecuta npm run db:migrate y vuelve a iniciarlo.', CONSENT_REQUIRED:'Selecciona un modelo y autoriza el envío en las preferencias del asistente.', INVALID_TARGET:'No encontré ese recurso en este proyecto o conversación. Indica el nombre o identificador actual.', INVALID_PLAN:'La interpretación no tiene un alcance seguro. Describe una sola acción o una secuencia de actualizar fuentes, confirmar línea base, consultar alertas y generar informe.', FORBIDDEN:'Esta acción requiere al gestor del proyecto.', MODEL_REQUIRED:'Selecciona un modelo para preparar esta acción.', NO_SOURCE:'Falta una supervisión guardada. Actualiza las fuentes y vuelve a revisar.', CONFLICT:'La solicitud entra en conflicto con el estado actual. Consulta su historial antes de reintentar.', USAGE_LIMIT: 'El proveedor alcanzó su límite de uso. Espera o revisa tu plan; no se cambió de proveedor.', CONNECTION_REQUIRED: 'Conecta el proveedor en Configuración y vuelve a enviar la solicitud.', AUTHORIZATION_EXPIRED: 'La autorización del proveedor venció; vuelve a conectarlo.', MODEL_NOT_AVAILABLE: 'El modelo seleccionado no está disponible. Selecciona otro explícitamente.', INPUT_TOO_LARGE: 'El contexto supera el límite del modelo. Reduce el alcance o utiliza las pantallas del proyecto.', SENSITIVE_CONTEXT: 'Retira las posibles credenciales de tu mensaje.' };
             return reply.code(code === '42P01' ? 503 : code === 'USAGE_LIMIT' ? 429 : 409).send({ code: messages[code] ? code : 'ASSISTANT_UNAVAILABLE', message: (messages[code] ?? 'No se pudo concretar la solicitud. Comprueba el recurso, el modelo y tu conexión.') + ' No se ejecutó ninguna acción; puedes utilizar la pantalla correspondiente.' });
         }
     });

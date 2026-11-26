@@ -1,6 +1,6 @@
 import { describe,it,expect } from 'vitest';
 import type { TrelloItem } from '@dev-project-agent/contracts';
-import { boundedContext,conversationHistory,matchItems,parseWorkflow,requestedDatesMatch,requestedScheduleMatches } from './conversation.js';
+import { boundedContext,conversationHistory,describeActivity,matchItems,parseWorkflow,requestedDatesMatch,requestedScheduleMatches } from './conversation.js';
 import { basicPlan,parseAssistantPlan } from './planning.js';
 
 const item=(id:string,name:string):TrelloItem=>({id,name,listId:'phase',kind:'activity',state:'pending',labelNames:[],start:null,due:null,dueComplete:false,archived:false,memberIds:[],qualityIssues:[]});
@@ -16,6 +16,8 @@ describe('Conversation interpretation boundaries',()=>{
     ['Actualiza fuentes, genera informe y aprueba las propuestas', 'clarify'],
     ['Borra el proyecto y genera el informe', 'clarify'],
     ['Mueve la actividad al viernes', 'clarify'],
+    ['Confirma una nueva línea base', 'baseline'],
+    ['Actualiza fuentes, confirma la línea base y genera un informe', 'workflow'],
     ['Explícame qué puedes hacer con esto extraño', 'clarify'],
   ])('interprets %s without silently granting unsupported operations',(text,intent)=>{
     expect(basicPlan(text,'focus').intent).toBe(intent);
@@ -69,4 +71,33 @@ describe('Conversation interpretation boundaries',()=>{
     ['Inicio 2026-11-03 08:00, vencimiento 2026-11-04 18:00','2026-11-04T23:00:00Z','2026-11-03T13:00:00Z',true],
     ['Inicio 2026-11-03 08:00, vencimiento 2026-11-04 18:00','2026-11-03T13:00:00Z','2026-11-04T23:00:00Z',false],
   ])('requires the exact explicit date and time: %s',(text,due,start,expected)=>expect(requestedDatesMatch(text,due,start)).toBe(expected));
+});
+
+describe('Focused activity answers',()=>{
+  const card={...item('card','3.7 Desarrollo de auditoría'),memberIds:['m1'],due:'2026-10-15T22:00:00.000Z',labelNames:['COMPLETADA'],state:'completed' as const};
+  const snapshot={members:[{id:'m1',displayName:'Gabriel Llerena'}]} as never;
+  it('answers only the requested fact',()=>{
+    const text=describeActivity(card,snapshot,'¿Quién es responsable?');
+    expect(text).toContain('Responsables: Gabriel Llerena.');
+    expect(text).not.toMatch(/Vencimiento|Etiquetas|Checklist|lectura guardada/);
+    expect(describeActivity(card,snapshot,'¿Cuándo vence?')).toMatch(/^[^\n]+\nVencimiento: [^\n]+$/);
+  });
+  it('keeps the full summary for general questions and ignores words inside the card name',()=>{
+    expect(describeActivity(card,snapshot,'Revisa la actividad 3.7')).toContain('Checklist declarado');
+    expect(describeActivity({...card,name:'6.3 Entrega final'},snapshot,'6.3 Entrega final')).toContain('Checklist declarado');
+  });
+});
+
+describe('Extended assistant planning',()=>{
+  it('orders a sequence that includes a new baseline and rejects unknown or reordered steps',()=>{
+    expect(basicPlan('Actualiza fuentes, confirma la línea base, revisa alertas y genera un informe').value).toBe('sync,baseline,summary,report');
+    expect(parseWorkflow('sync,baseline,summary,report')).toEqual(['sync','baseline','summary','report']);
+    expect(()=>parseWorkflow('baseline,sync')).toThrow();
+    expect(()=>parseWorkflow('sync,approve')).toThrow();
+  });
+  it('reports why a model plan was rejected without keeping its text',()=>{
+    expect(()=>parseAssistantPlan({intent:'activity',target:'',value:'',date:'',start:'',section:'planning',answer:'x'})).toThrow(expect.objectContaining({code:'INVALID_PLAN',reason:'field_count'}));
+    expect(()=>parseAssistantPlan({intent:'delete',target:'',value:'',date:'',start:'',section:'planning'})).toThrow(expect.objectContaining({reason:'intent'}));
+    expect(parseAssistantPlan({intent:'explain',target:'',value:'',date:'',start:'',section:'planning'}).intent).toBe('explain');
+  });
 });

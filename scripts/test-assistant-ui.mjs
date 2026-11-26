@@ -61,7 +61,10 @@ try {
   await workflows.tick();
   await page.reload();await launcher.click();await expect(dialog.locator('.assistant-workflow>strong')).toHaveText('Requiere revisión');
   expect((await owner.query('SELECT count(*)::int AS count FROM report_jobs WHERE project_id=$1',[project])).rows[0].count).toBe(0);
-  await dialog.getByRole('button',{name:'Iniciar otro tema',exact:true}).click();await send('¿Quién es responsable?');await expect(dialog.locator('.assistant-answer').last()).toContainText('¿A qué actividad');
+  await dialog.getByRole('button',{name:'Iniciar otro tema',exact:true}).click();await expect(dialog.locator('.assistant-answer')).toHaveCount(0);
+  await send('¿Quién es responsable?');await expect(dialog.locator('.assistant-answer')).toHaveCount(1);await expect(dialog.locator('.assistant-answer').last()).toContainText('¿A qué actividad');
+  await page.reload();await launcher.click();await expect(dialog.locator('.assistant-answer')).toHaveCount(1);
+  await dialog.getByRole('button',{name:'Cargar mensajes anteriores'}).click();await expect(dialog.locator('.assistant-answer').nth(1)).toBeVisible();
   await mkdir(output,{recursive:true});
   await page.screenshot({path:output+'/desktop-light.png',animations:'disabled'});
   await input.press('Escape');await expect(launcher).toBeFocused();

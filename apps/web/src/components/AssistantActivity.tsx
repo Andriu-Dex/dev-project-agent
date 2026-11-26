@@ -6,7 +6,7 @@ interface Workflow {
   status: 'running'|'succeeded'|'blocked'|'cancelled';
   error_code: string|null;
   updated_at: string;
-  steps: {kind:'sync'|'summary'|'report';label:string;status:'pending'|'running'|'succeeded'|'blocked';jobId?:string;output?:string}[];
+  steps: {kind:'sync'|'baseline'|'summary'|'report';label:string;status:'pending'|'running'|'succeeded'|'blocked';jobId?:string;output?:string}[];
 }
 const states={running:'En curso',succeeded:'Completada',blocked:'Requiere revisión',cancelled:'Pasos siguientes detenidos'};
 export function AssistantActivity({root,csrfToken,canManage,refresh,onNavigate}:{root:string;csrfToken:string;canManage:boolean;refresh:number;onNavigate:(section:WorkspacePage)=>void}) {
