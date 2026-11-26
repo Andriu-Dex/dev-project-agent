@@ -33,11 +33,13 @@ describe('Read-only GitHub source',()=>{
     const fetcher=adapter(initial().slice(0,3));const result=await readRepository(connection,head,null,fetcher);
     expect(result.comparison).toBe('unchanged');expect(result.files).toEqual([]);expect(fetcher).toHaveBeenCalledTimes(3);
   });
-  it('rejects potentially truncated comparisons and reports diverging history',async()=>{
+  it('never stores a possibly truncated comparison and reports diverging history',async()=>{
     const responses=initial();responses[3]={status:'diverged',files:[file()]};
     expect((await readRepository(connection,base,null,adapter(responses))).comparison).toBe('diverged');
     const oversized=initial();oversized[3]={status:'ahead',files:Array(300).fill(file())};
-    await expect(readRepository(connection,base,null,adapter(oversized))).rejects.toMatchObject({code:'COMPARISON_TOO_LARGE'});
+    const kept=await readRepository(connection,base,null,adapter(oversized));
+    expect(kept).toMatchObject({comparison:'ahead',files:[]});
+    expect(kept.limitations.some(text=>text.includes('supera 300 archivos'))).toBe(true);
   });
   it('sanitizes errors, enforces fixed resources and rejects incomplete data',async()=>{
     const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response('sensitive provider response',{status:403,headers:{'x-ratelimit-remaining':'0'}}));

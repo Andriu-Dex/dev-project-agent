@@ -18,6 +18,8 @@ const instant=(value:string|null)=>value&&/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value
 export function compileSprintPattern(pattern:string) {
   try {
     const compiled=new RegExp(pattern,'i');
+    // The manager sets this pattern; reject backreferences and quantified groups that contain quantifiers (catastrophic backtracking).
+    if(pattern.length>120||/\\[1-9k]/.test(pattern)||/\([^)]*[+*?}][^)]*\)\s*[+*{]/.test(pattern))return null;
     // Require at least one capturing group: it carries the sprint number.
     if(!pattern||new RegExp(pattern+'|').exec('')!.length<2)return null;
     return compiled;
@@ -25,7 +27,7 @@ export function compileSprintPattern(pattern:string) {
 }
 
 export function sprintNumber(label:string,pattern:RegExp) {
-  const match=label.trim().match(pattern);
+  const match=label.trim().slice(0,100).match(pattern);
   if(!match?.[1]||!/^\d+$/.test(match[1]))return null;
   return Number(match[1]);
 }

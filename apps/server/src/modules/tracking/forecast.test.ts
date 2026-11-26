@@ -58,6 +58,7 @@ describe('sprint forecast and workload', () => {
     const history=burndownHistory([{day:'2026-11-01',data:snapshot([item('x')])},{day:'2026-11-02',data:snapshot([open,item('b',{labelNames:['SPRINT 2']})])},{day:'2026-11-03',data:snapshot([done,item('b',{labelNames:['SPRINT 2']})])}],2,pattern);
     expect(history).toEqual([{day:'2026-11-02',planned:2,remaining:2},{day:'2026-11-03',planned:2,remaining:1}]);
     expect(compileSprintPattern('SPRINT')).toBeNull();
+    expect(compileSprintPattern('^(a+)+$')).toBeNull();expect(compileSprintPattern('^(\\d)\\1$')).toBeNull();expect(compileSprintPattern('^SPRINT\\s+(\\d+)$')).not.toBeNull();
     const closedSprints=sprintMetrics(snapshot([item('c',{labelNames:['SPRINT 1'],state:'completed'}),item('d',{labelNames:['SPRINT 2'],state:'completed'})]),pattern);
     expect(velocityAndForecast(closedSprints,0).forecast).toMatchObject({insufficient:true,optimistic:null,message:'No hay actividades abiertas por estimar'});
   });
