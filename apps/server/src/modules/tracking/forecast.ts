@@ -15,15 +15,14 @@ export interface CriticalPathResult {itemIds:string[];cyclic:boolean;message:str
 const active=(snapshot:TrelloSnapshot)=>snapshot.items.filter(item=>!item.archived&&item.kind!=='reference');
 const instant=(value:string|null)=>value&&/T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
 
+// The manager configures this value, so arbitrary regular expressions are not run: only the
+// template ^<prefix>\s+(\d+)$ (or \s*) is accepted and rebuilt from the escaped literal prefix.
 export function compileSprintPattern(pattern:string) {
-  try {
-    const compiled=new RegExp(pattern,'i');
-    // The manager sets this pattern; reject backreferences and quantified groups that contain quantifiers (catastrophic backtracking).
-    if(pattern.length>120||/\\[1-9k]/.test(pattern)||/\([^)]*[+*?}][^)]*\)\s*[+*{]/.test(pattern))return null;
-    // Require at least one capturing group: it carries the sprint number.
-    if(!pattern||new RegExp(pattern+'|').exec('')!.length<2)return null;
-    return compiled;
-  } catch { return null; }
+  const template=/^\^([\p{L}\p{N} _-]{1,40})\\s([+*])\(\\d\+\)\$$/u.exec(pattern);
+  if(!template)return null;
+  // Letters, digits, space, underscore and hyphen are the only prefix characters; escape the hyphen for the u flag.
+  const prefix=template[1]!.replaceAll('-','\\-');
+  return new RegExp(`^${prefix}\\s${template[2]}(\\d+)$`,'iu');
 }
 
 export function sprintNumber(label:string,pattern:RegExp) {
