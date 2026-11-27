@@ -121,6 +121,7 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
     FORBIDDEN:[403,'Solo quien ya gestiona un proyecto puede crear otro.'],INVALID_NAME:[400,'Indica un nombre de hasta 120 caracteres.'],
     INVALID_BOARD:[400,'Indica el enlace o identificador de un tablero de Trello con al menos una lista abierta.'],BOARD_NOT_ACCESSIBLE:[400,'La conexión de Trello no tiene acceso a ese tablero.'],
     INVALID_REPOSITORY:[400,'Revisa el propietario, el repositorio y la rama de GitHub.'],REPOSITORY_NOT_ACCESSIBLE:[400,'La conexión de GitHub no tiene acceso a ese repositorio o la rama no existe.'],
+    SOURCE_IN_USE:[409,'Ese tablero o repositorio ya está conectado a un proyecto que no gestionas.'],
     CREDENTIALS_REQUIRED:[503,'Configura la conexión de Trello del servicio antes de crear proyectos.'],SOURCE_UNAVAILABLE:[503,'Trello o GitHub no respondieron. Vuelve a intentar.'],
   };
   app.post<{Body:ProjectRequest}>('/projects',{

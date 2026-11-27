@@ -57,6 +57,15 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Project management', 
     expect((await client.query('SELECT board_id,operational_list_ids FROM trello_connections WHERE project_id=$1', [id])).rows[0]).toEqual({ board_id: boardId, operational_list_ids: [listId] });
     expect((await client.query('SELECT branch FROM github_connections WHERE project_id=$1', [id])).rows[0].branch).toBe('develop');
   });
+  it('refuses to bind a board or repository of a project the actor does not manage', async () => {
+    const other = (await client.query("INSERT INTO projects(name) VALUES('Foreign project') RETURNING id")).rows[0].id;
+    await client.query('INSERT INTO trello_connections(project_id,board_id,operational_list_ids) VALUES($1,$2,$3)', [other, boardId, JSON.stringify([listId])]);
+    const viewerId = (await client.query('SELECT id FROM users WHERE login=$1', [login + '-viewer'])).rows[0].id;
+    await client.query("INSERT INTO project_memberships(project_id,user_id,role) VALUES($1,$2,'viewer')", [other, viewerId]);
+    expect((await app.inject({ remoteAddress, method: 'POST', url: '/api/v1/projects', headers: manager, payload: { ...body, name: 'Takeover', github: null } })).json().code).toBe('SOURCE_IN_USE');
+    await client.query('DELETE FROM project_memberships WHERE project_id=$1', [other]);
+    await client.query('DELETE FROM trello_connections WHERE project_id=$1', [other]);
+  });
   it('lists only the projects where the user is a member', async () => {
     expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects', headers: manager })).json().projects.map((project: { name: string }) => project.name).sort()).toEqual(['Existing project', 'VisionPass']);
     expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects', headers: viewer })).json().projects.map((project: { name: string }) => project.name)).toEqual(['Existing project']);

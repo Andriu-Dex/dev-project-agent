@@ -44,6 +44,14 @@ export async function createProject(database:Database,actor:AuthUser,request:Pro
   const client=await database.connect();
   try {
     await client.query('BEGIN');
+    // A board or repository already supervised elsewhere may only be reused by someone who manages that project;
+    // otherwise a viewer there could gain manager rights over its sources through a new project.
+    const foreign=await client.query(`SELECT 1 FROM (
+        SELECT project_id FROM trello_connections WHERE board_id=$2
+        UNION SELECT project_id FROM github_connections WHERE lower(owner)=lower($3) AND lower(repository)=lower($4)
+      ) bound WHERE NOT EXISTS (SELECT 1 FROM project_memberships m WHERE m.project_id=bound.project_id AND m.user_id=$1 AND m.active AND m.role='manager') LIMIT 1`,
+      [actor.id,board.boardId,request.github?.owner??'',request.github?.repository??'']);
+    if(foreign.rows.length)throw new ProjectError('SOURCE_IN_USE');
     const project=(await client.query<{id:string}>('INSERT INTO projects(name) VALUES($1) RETURNING id',[name])).rows[0]!;
     await client.query("INSERT INTO project_memberships(project_id,user_id,role) VALUES($1,$2,'manager')",[project.id,actor.id]);
     await client.query('INSERT INTO trello_connections(project_id,board_id,operational_list_ids) VALUES($1,$2,$3)',[project.id,board.boardId,JSON.stringify(board.listIds)]);
