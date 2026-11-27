@@ -96,3 +96,10 @@ npm run test:assistant-ui
 La suite aislada y el recorrido usan bases desechables y fuentes/proveedores sintéticos. El recorrido no inicia workers externos y bloquea destinos de red diferentes de su servidor local. Capturas/resultados se guardan en `work/assistant-validation/`, ignorado por Git.
 
 La validación sintética no demuestra interpretación universal, calidad nueva de ChatGPT/Ollama, accesibilidad completa con lector de pantalla ni recuperación ante cualquier fallo de infraestructura. Queda para aceptación del gestor probar frases reales con su modelo seleccionado. Esta ampliación no atribuye escrituras reales nuevas a Trello/GitHub ni envíos SMTP de prueba.
+
+## Soluciones de alertas y aceptación de entregables desde el chat
+
+- «¿Qué hago con la alerta de la 3.1?» (`alert_suggestion`): el servidor calcula las mismas alternativas que «Sugerir solución» en Alertas y ofrece una tarjeta de confirmación por cada alternativa que ya tiene su valor calculado. La tarjeta solo prepara una propuesta: los agentes la revisan y el gestor decide y ejecuta por separado. Reprogramar a una fecha elegida por el gestor se hace en Alertas.
+- «La cliente Ana Ruiz aceptó la 1.2» (`acceptance`): la tarjeta registra la aceptación o el rechazo versionado, ligado a la huella actual de la tarjeta. Si falta la decisión o el nombre de quien decide, el asistente lo pregunta en lugar de suponerlo.
+
+La configuración (proyectos, equipo, reglas de seguimiento, plantillas y credenciales) se cambia a propósito solo en sus pantallas: el asistente lleva a ellas en lugar de modificarla.

@@ -60,3 +60,8 @@ Se añaden `/projects/:projectId/assistant` (historial privado e interpretación
 - `POST /projects/:projectId/items/:itemId/acceptance-proposal`: solo gestor; prepara, sin ejecutar, la propuesta que quita la etiqueta de aceptación pendiente. Exige una aceptación registrada sobre la tarjeta actual y una supervisión que la incluya; la decisión y la ejecución siguen el flujo normal de Propuestas.
 - `PUT /projects/:projectId/members/:userId/trello-member`: solo gestor; vincula un usuario con un integrante de Trello para «Mis tareas».
 - La política de seguimiento acepta `codeEvidenceLabels`, `codeProgressDays`, `sprintLabelPattern` (solo la forma `^PREFIJO\s+(\d+)$` o `^PREFIJO\s*(\d+)$`, con letras, números, espacio, guion o guion bajo en el prefijo; no se ejecutan expresiones regulares libres) y `acceptanceLabel`.
+
+## Proyectos
+
+- `GET /projects`: proyectos donde el usuario es integrante.
+- `POST /projects`: solo para quien ya gestiona algún proyecto, porque el nuevo proyecto usa las credenciales de Trello y GitHub del servicio. Recibe nombre, tablero de Trello (enlace, enlace corto o identificador) y, opcionalmente, propietario, repositorio y rama de GitHub; comprueba el acceso a ambos antes de crear. Supervisa las listas abiertas del tablero y crea la política de seguimiento por defecto sin confirmar.

@@ -94,6 +94,15 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Conversational permis
         expect((await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Resume la semana',model:'synthetic',consent:true,requestKey:randomUUID()}})).statusCode).toBe(409);
         modelOutput={intent:'alert_ack',target:randomUUID(),value:'Ya se habló con el equipo',date:'',start:'',section:'alerts'};
         expect((await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Marca la alerta como atendida',model:'synthetic',consent:true,requestKey:randomUUID()}})).json().code).toBe('INVALID_TARGET');
+        modelOutput={intent:'acceptance',target:'d'.repeat(24),value:'accepted',date:'',start:'',section:'planning'};
+        const missing=await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'El cliente aceptó la 3.7',model:'synthetic',consent:true,requestKey:randomUUID()}});
+        expect(missing.json().cards).toEqual([]);expect(missing.json().text).toContain('¿Quién aceptó');
+        modelOutput={intent:'acceptance',target:'d'.repeat(24),value:'accepted;Cliente Sintético',date:'2026-11-20T17:00:00Z',start:'',section:'planning'};
+        const accepted=(await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Cliente Sintético aceptó la 3.7 el 20 de noviembre',model:'synthetic',consent:true,requestKey:randomUUID()}})).json();
+        expect(accepted.cards[0]).toMatchObject({path:`/api/v1/projects/${projectId}/items/${'d'.repeat(24)}/acceptances`,idempotency:false,body:{decision:'accepted',acceptedByName:'Cliente Sintético',decidedAt:'2026-11-20T17:00:00.000Z'}});
+        expect(accepted.cards[0].body.expectedSourceHash).toMatch(/^[a-f0-9]{64}$/);
+        modelOutput={intent:'alert_suggestion',target:randomUUID(),value:'',date:'',start:'',section:'alerts'};
+        expect((await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'¿Qué hago con esa alerta?',model:'synthetic',consent:true,requestKey:randomUUID()}})).json().code).toBe('INVALID_TARGET');
         modelOutput={intent:'run_shell',command:'delete',section:'overview'};
     });
     it('requires an owned saved plan and a separate CSRF-protected confirmation for a sequence',async()=>{

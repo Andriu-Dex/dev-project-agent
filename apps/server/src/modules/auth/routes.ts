@@ -1,3 +1,4 @@
+import {createProject,listProjects,ProjectError,type ProjectRequest} from '../projects/service.js';
 import type {AssistantWorkflows} from '../assistant/workflows.js';
 import {registerAssistantRoutes} from '../assistant/routes.js';
 import type {AgentProvider} from '../../providers/agents.js';
@@ -112,6 +113,31 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
     return workProgress(options.database,project.id);
   });
   registerAssistantRoutes(app,options,requireUser,repository);
+  app.get('/projects',async(request,reply)=>{
+    const user=await requireUser(request,reply);if(!user)return reply;
+    return {projects:await listProjects(options.database,user.id)};
+  });
+  const projectMessages:Record<string,[number,string]>={
+    FORBIDDEN:[403,'Solo quien ya gestiona un proyecto puede crear otro.'],INVALID_NAME:[400,'Indica un nombre de hasta 120 caracteres.'],
+    INVALID_BOARD:[400,'Indica el enlace o identificador de un tablero de Trello con al menos una lista abierta.'],BOARD_NOT_ACCESSIBLE:[400,'La conexión de Trello no tiene acceso a ese tablero.'],
+    INVALID_REPOSITORY:[400,'Revisa el propietario, el repositorio y la rama de GitHub.'],REPOSITORY_NOT_ACCESSIBLE:[400,'La conexión de GitHub no tiene acceso a ese repositorio o la rama no existe.'],
+    CREDENTIALS_REQUIRED:[503,'Configura la conexión de Trello del servicio antes de crear proyectos.'],SOURCE_UNAVAILABLE:[503,'Trello o GitHub no respondieron. Vuelve a intentar.'],
+  };
+  app.post<{Body:ProjectRequest}>('/projects',{
+    schema:{body:{type:'object',additionalProperties:false,required:['name','trelloBoard'],properties:{
+      name:{type:'string',minLength:1,maxLength:120},trelloBoard:{type:'string',minLength:8,maxLength:300},
+      github:{anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['owner','repository','branch'],properties:{owner:{type:'string',minLength:1,maxLength:100},repository:{type:'string',minLength:1,maxLength:100},branch:{type:'string',minLength:1,maxLength:200}}}]},
+    }}},
+    onRequest:[app.csrfProtection],config:{rateLimit:{max:5,timeWindow:'1 minute'}},
+  },async(request,reply)=>{
+    const user=await requireUser(request,reply);if(!user)return reply;
+    try{return reply.code(201).send(await createProject(options.database as Parameters<typeof createProject>[0],user,request.body,{trello:options.trello?.credentials??null,githubToken:options.supervision?.githubToken??null,...(options.trello?.fetcher?{fetcher:options.trello.fetcher}:{})}));}
+    catch(error){
+      if(!(error instanceof ProjectError))throw error;
+      const [status,message]=projectMessages[error.code]??[400,'No se pudo crear el proyecto.'];
+      return reply.code(status).send({code:error.code,message,requestId:request.id});
+    }
+  });
   if(options.notifications)registerNotificationRoutes(app,options.notifications,requireUser,repository);
   if (options.trello) registerTrelloRoutes(app, options.trello, requireUser, repository);
   if (options.supervision) registerSupervisionRoutes(app, options.supervision, requireUser, repository);

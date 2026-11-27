@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type { AuthOptions } from '../auth/routes.js';
 import type { AuthRepository, AuthUser } from '../auth/repository.js';
 import type { ReasoningEffort, TrelloSnapshot } from '@dev-project-agent/contracts';
-import { safeText } from '../proposals/contracts.js';
+import { fingerprint, safeText } from '../proposals/contracts.js';
 import { workProgress } from '../operations/progress.js';
 export interface AssistantCard {
     title: string;
@@ -404,6 +404,38 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                     }
                     response.text = 'Marcar la alerta como atendida registra tu nota en su historial. No cambia Trello ni demuestra que la causa esté resuelta.';
                     prepare({ title: 'Marcar alerta como atendida', description: `Alerta: ${display(alert.code)} · ${excerpt(itemName(alert.item_id))}\nNota: ${excerpt(note, 2000)}`, section: 'alerts', path: root + `/alerts/${alert.id}/acknowledge`, method: 'POST', body: { note: note.slice(0, 2000), expectedSourceHash: alert.hash }, kind: 'configure', idempotency: false });
+                }
+                else if (plan.intent === 'alert_suggestion') {
+                    const alert = alertRows.find(row => row.id === plan.target);
+                    if (!alert || !['overdue', 'due_soon'].includes(alert.code))
+                        throw new Error('INVALID_TARGET');
+                    if (!options.alertSuggestions) throw new Error('UNAVAILABLE');
+                    const suggestion = await options.alertSuggestions.current(project.id, alert.id);
+                    response.text = `Alternativas calculadas con la lectura que originó la alerta de ${excerpt(itemName(alert.item_id))}:\n` + suggestion.options.map(option => `- ${option.title}: ${option.detail}`).join('\n') +
+                        '\nPreparar una propuesta no cambia Trello: el Ejecutor, el Revisor y el Aprobador la revisan y después decides y confirmas la ejecución por separado.';
+                    if (!body.model) response.text += '\nSelecciona un modelo en el chat para preparar propuestas.';
+                    else for (const option of suggestion.options.filter(option => option.change && option.id !== 'keep_plan'))
+                        prepare({ title: 'Preparar propuesta: ' + option.title, description: option.detail, section: 'proposals', path: root + `/alerts/${alert.id}/suggestion/proposal`, method: 'POST',
+                            body: { expectedSourceHash: suggestion.sourceCardHash, optionId: option.id, model: body.model, ...(body.reasoningEffort ? { reasoningEffort: body.reasoningEffort } : {}) } });
+                    if (suggestion.options.some(option => option.missing)) response.text += '\nPara reprogramar con una fecha que elijas, usa «Sugerir solución» en Alertas.';
+                    navigate('alerts', 'Abrir la alerta');
+                }
+                else if (plan.intent === 'acceptance') {
+                    const item = items.find(row => row.id === plan.target && !row.archived && row.kind !== 'reference');
+                    const parsed = /^(accepted|rejected)\s*;\s*(\S[^;]{1,199})$/.exec(plan.value.trim());
+                    if (!item || !snapshot) throw new Error('INVALID_TARGET');
+                    if (!parsed) {
+                        response.text = `¿Quién aceptó o rechazó «${excerpt(item.name)}» y cuál fue la decisión? Indica el nombre tal como debe quedar registrado.`;
+                        response.context = { target: item.id, pendingRequest: requestText.slice(0, 2000) };
+                        return persist();
+                    }
+                    const decided = plan.date && Number.isFinite(Date.parse(plan.date)) ? new Date(plan.date) : new Date();
+                    const decision = parsed[1] as 'accepted' | 'rejected', name = parsed[2]!.trim();
+                    response.context = { target: item.id };
+                    response.text = `Registrar la ${decision === 'accepted' ? 'aceptación' : 'decisión de rechazo'} queda en el historial versionado de la actividad. No cambia Trello; después puedes preparar la propuesta para quitar la etiqueta de aceptación pendiente.`;
+                    prepare({ title: decision === 'accepted' ? 'Registrar aceptación del entregable' : 'Registrar rechazo del entregable', description: `Actividad: ${excerpt(item.name)}\nDecisión: ${decision === 'accepted' ? 'Aceptada' : 'Rechazada'}\nQuién decide: ${excerpt(name, 200)}\nFecha: ${localDate(decided.toISOString())}`, section: 'planning',
+                        path: root + `/items/${item.id}/acceptances`, method: 'POST', idempotency: false,
+                        body: { decision, acceptedByName: name, decidedAt: decided.toISOString(), expectedSourceHash: fingerprint({ itemId: item.id, data: item }) } });
                 }
                 else if (plan.intent === 'baseline') {
                     if (!snapshot)

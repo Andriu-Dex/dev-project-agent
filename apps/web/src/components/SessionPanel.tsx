@@ -1,8 +1,9 @@
+import { ProjectSettings } from './ProjectSettings';
 import {ThemeToggle} from './ThemeToggle';
 import {AssistantChat} from './AssistantChat';
 import {WorkProgress} from './WorkProgress';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { SessionResponse, ProjectRole } from '@dev-project-agent/contracts';
+import type { ProjectAccess, SessionResponse, ProjectRole } from '@dev-project-agent/contracts';
 import {Workspace, Icon} from './Workspace';
 import {OverviewPage} from './OverviewPage';
 import {PlanningPage} from './PlanningPage';
@@ -38,6 +39,18 @@ export function SessionPanel() {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [memberError, setMemberError] = useState('');
   const [sourceRevision,setSourceRevision]=useState(0);
+  const [projects,setProjects]=useState<ProjectAccess[]>([]);
+  const [activeProjectId,setActiveProjectId]=useState(()=>{try{return localStorage.getItem('active-project')??'';}catch{return '';}});
+  const authenticatedUser=session?.authenticated?session.user.id:undefined;
+  useEffect(()=>{
+    if(!authenticatedUser)return;
+    const controller=new AbortController();
+    void fetch('/api/v1/projects',{signal:controller.signal}).then(response=>response.ok?response.json():null).then(body=>{if(body)setProjects(body.projects);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[authenticatedUser]);
+  function selectProject(projectId:string){setActiveProjectId(projectId);try{localStorage.setItem('active-project',projectId);}catch{/* Selection still works for this tab. */}}
+  // The session reports the first membership; a stored selection wins only while the user still belongs to that project.
+  const activeSession=session?.authenticated&&session.project?{...session,project:projects.find(project=>project.id===activeProjectId)??session.project}:null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,8 +62,8 @@ export function SessionPanel() {
     return () => controller.abort();
   }, [attempt]);
 
-  const projectId = session?.authenticated ? session.project?.id : undefined;
-  const canManage = session?.authenticated && session.project?.canManageProject;
+  const projectId = activeSession?.project?.id;
+  const canManage = activeSession?.project?.canManageProject;
   useEffect(() => {
     setMembers(null);
     setMemberError('');
@@ -89,10 +102,10 @@ export function SessionPanel() {
     }
   }
 
-  if(session?.authenticated&&session.project)return <><Workspace session={session} logout={()=>void submit()} render={(page,project)=>{
-    const props={project,csrfToken:session.csrfToken};
+  if(activeSession?.project)return <><Workspace key={activeSession.project.id} session={activeSession} projects={projects} onSelectProject={selectProject} logout={()=>void submit()} render={(page,project)=>{
+    const props={project,csrfToken:activeSession.csrfToken};
     if(page==='overview')return <OverviewPage project={project}/>;
-    if(page==='planning')return <PlanningPage key={sourceRevision} project={project} csrfToken={session.csrfToken}/>;
+    if(page==='planning')return <PlanningPage key={sourceRevision} project={project} csrfToken={activeSession.csrfToken}/>;
     if(page==='alerts')return <AlertsPage {...props}/>;
     if(page==='proposals')return <><WorkProgress projectId={project.id}/><ProposalPanel {...props} sourceRevision={sourceRevision}/></>;
     if(page==='code')return <><WorkProgress projectId={project.id}/><CodeReviewPanel {...props}/></>;
@@ -126,7 +139,7 @@ export function SessionPanel() {
                 <TrackingSettings
                   projectId={project.id}
                   canManage={project.canManageProject}
-                  csrfToken={session.csrfToken}
+                  csrfToken={activeSession.csrfToken}
                   onSaved={() => setSourceRevision(value => value + 1)}
                 />
               </div>
@@ -140,6 +153,7 @@ export function SessionPanel() {
           ),
           notifications: <NotificationSettings {...props} />,
           appearance: <AppearanceSettings />,
+          projects: <ProjectSettings projects={projects} csrfToken={activeSession.csrfToken} canCreate={projects.some(item=>item.canManageProject)} onCreated={created=>{setProjects(current=>[...current,created]);selectProject(created.id);}} />,
           team: (
             <div className="proposal-editor-card">
               <header className="editor-card-header">
@@ -165,7 +179,7 @@ export function SessionPanel() {
                           <span className={`member-role-badge ${member.role === 'manager' ? 'is-manager' : 'is-viewer'}`}>
                             {member.role === 'manager' ? 'Gestor' : 'Consulta'}
                           </span>
-                          <TrelloMemberLink projectId={project.id} member={member} csrfToken={session.csrfToken} onSaved={setMembers} />
+                          <TrelloMemberLink projectId={project.id} member={member} csrfToken={activeSession.csrfToken} onSaved={setMembers} />
                         </div>
                       </div>
                     ))}
@@ -181,7 +195,7 @@ export function SessionPanel() {
         }}
       </SettingsPage>
     );
-  }}/><AssistantChat project={session.project} csrfToken={session.csrfToken}/>{error&&<div className="global-notice" role="alert">{error}</div>}</>;
+  }}/><AssistantChat key={activeSession.project.id} project={activeSession.project} csrfToken={activeSession.csrfToken}/>{error&&<div className="global-notice" role="alert">{error}</div>}</>;
   return (
     <main className="login-layout">
       <div className="login-story">

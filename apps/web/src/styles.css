@@ -9156,3 +9156,6 @@ body:has(.assistant-panel){overflow:hidden}
 .burndown-line { fill: none; stroke: var(--color-accent); stroke-width: 2; }
 .burndown-point { fill: var(--color-accent); }
 .burndown-ideal { stroke: var(--color-text-muted); stroke-dasharray: 4 3; }
+.project-select { width: 100%; max-width: 170px; background: transparent; color: inherit; border: 1px solid var(--sidebar-border, currentColor); border-radius: 6px; font-weight: 700; padding: 2px 4px; }
+.project-select option { color: #172b3b; }
+.project-list { margin: 0 0 16px; padding-left: 20px; }
