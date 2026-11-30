@@ -7,9 +7,8 @@ import type {
   TrelloItem,
   TrelloOverview,
 } from '@dev-project-agent/contracts';
-import { AgentModelSelect } from './AgentModelSelect';
+import { ModelSettings } from './ModelSettings';
 import { providerDestination } from './agentProviders';
-import { ReasoningSelect } from './ReasoningSelect';
 import { Icon } from './Workspace';
 import type { Dispatch, SetStateAction } from 'react';
 import { date } from './proposalShared';
@@ -321,27 +320,7 @@ export function ProposalEditor({
 
         {/* Provider, Model & Reasoning */}
         <div className="editor-model-row">
-          <AgentModelSelect
-            id="proposal-model"
-            models={provider?.connection.models ?? []}
-            value={model}
-            onChange={value => {
-              setModel(value);
-              setEffort('');
-              setConsent(false);
-            }}
-            disabled={busy || active}
-          />
-          <ReasoningSelect
-            id="proposal-effort"
-            model={selectedModel}
-            value={effort}
-            onChange={value => {
-              setEffort(value);
-              setConsent(false);
-            }}
-            disabled={busy || active}
-          />
+          <ModelSettings id="proposal-model" providers={provider} model={model} effort={effort} onModel={value => { setModel(value); setConsent(false); }} onEffort={value => { setEffort(value); setConsent(false); }} disabled={busy || active} />
         </div>
 
         {/* Consent Checkbox */}

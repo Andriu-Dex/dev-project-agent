@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProviderOverview, ReasoningEffort } from '@dev-project-agent/contracts';
-import { AgentModelSelect } from './AgentModelSelect';
-import { ReasoningSelect } from './ReasoningSelect';
+import { ModelSettings } from './ModelSettings';
 import { readAgentProviders } from './agentProviders';
 import { Icon, navigate } from './Workspace';
 
@@ -62,7 +61,7 @@ export function AlertSuggestionPanel({ projectId, alertId, sourceCardHash, csrfT
     const keyName = `${optionId}:${sourceCardHash}:${requestedDue ?? ''}:${model}:${effort}`;
     if (!requestKeys.current.has(keyName)) requestKeys.current.set(keyName, crypto.randomUUID());
     const result = await post(path + '/proposal', { expectedSourceHash: sourceCardHash, optionId, ...(requestedDue ? { requestedDue } : {}), ...settings, requestKey: requestKeys.current.get(keyName) });
-    if (result) { setPrepared(true); setNotice('Propuesta en preparación. El Ejecutor, el Revisor y el Aprobador la revisarán; después decidirás en Propuestas y confirmarás su ejecución por separado.'); }
+    if (result) { setPrepared(true); setNotice('Propuesta enviada. El Ejecutor, el Revisor y el Aprobador la revisan en segundo plano (suele tardar uno o dos minutos). Siguiente paso: ábrela en Propuestas, revisa el resultado y decide; Trello solo cambia cuando confirmes la ejecución.'); }
   }
 
   if (!open) return (
@@ -73,7 +72,9 @@ export function AlertSuggestionPanel({ projectId, alertId, sourceCardHash, csrfT
     </section>
   );
 
-  const models = providers?.connection.models ?? [], ready = !!model && consent && !busy;
+  const models = providers?.connection.models ?? [], projectConsent = !!providers?.preference?.dataConsent;
+  const ready = !!model && (consent || projectConsent) && !busy;
+  const blocked = !models.length ? 'Conecta un proveedor en Configuración → Integraciones IA.' : !model ? 'Elige un modelo.' : !(consent || projectConsent) ? 'Marca la autorización para enviar los datos al modelo.' : '';
   return (
     <section className="drawer-section-card" aria-busy={busy}>
       <div className="section-card-header accent"><Icon path="M9 18h6 M10 22h4 M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" /><h4>Solución sugerida</h4></div>
@@ -84,12 +85,17 @@ export function AlertSuggestionPanel({ projectId, alertId, sourceCardHash, csrfT
           : <p className="section-instruction">Las alternativas y sus valores los calcula el sistema con la lectura que originó la alerta. Puedes pedir al modelo que explique la situación y recomiende una.</p>}
         <div className="suggestion-settings">
           {models.length ? <>
-            <AgentModelSelect id={'suggestion-model-' + alertId} models={models} value={model} onChange={value => { setModel(value); setEffort(''); setConsent(false); }} disabled={busy} />
-            <ReasoningSelect id={'suggestion-effort-' + alertId} model={models.find(item => item.slug === model)} value={effort} onChange={setEffort} disabled={busy} />
-            <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy} />Autorizo enviar los datos de esta alerta y su actividad al modelo seleccionado. No autoriza cambios en Trello.</label>
+            <ModelSettings id={'suggestion-model-' + alertId} providers={providers} model={model} effort={effort} onModel={value => { setModel(value); setConsent(false); }} onEffort={setEffort} disabled={busy} />
+            {!projectConsent && <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy} />Autorizo enviar los datos de esta alerta y su actividad al modelo seleccionado. No autoriza cambios en Trello.</label>}
             {!data.explanation && <button type="button" className="secondary-button" disabled={!ready} onClick={() => void explain()}>Explicar y recomendar</button>}
           </> : <p className="muted">Conecta un proveedor en Configuración para pedir la explicación y preparar propuestas.</p>}
         </div>
+        <ol className="suggestion-steps">
+          <li className={data.explanation ? 'done' : ''}>Opcional: pide al modelo que explique la situación y recomiende una alternativa.</li>
+          <li className={prepared ? 'done' : ''}>Elige una alternativa y pulsa <strong>Preparar propuesta</strong>. No cambia Trello todavía.</li>
+          <li>En <strong>Propuestas</strong>, cuando el Ejecutor, el Revisor y el Aprobador terminen, decide y confirma la ejecución.</li>
+        </ol>
+        {blocked && <p className="muted suggestion-blocked">Para preparar una propuesta: {blocked}</p>}
         <div className="alternatives-grid">
           {data.options.map(option => {
             const note = data.explanation?.notes.find(item => item.optionId === option.id)?.note;

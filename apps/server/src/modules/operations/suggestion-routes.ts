@@ -8,7 +8,7 @@ const messages:Record<string,string>={
   NOT_FOUND:'No se encontró la alerta.',FORBIDDEN:'Esta acción requiere al gestor del proyecto.',
   UNSUPPORTED_ALERT:'Por ahora las sugerencias están disponibles para alertas de vencimiento.',
   CONFLICT:'La alerta cambió o ya se resolvió. Actualiza la pantalla y vuelve a pedir la sugerencia.',
-  SOURCE_CHANGED:'La fuente cambió o la lectura venció. Actualiza Trello, ejecuta una supervisión y vuelve a pedir la sugerencia.',
+  SOURCE_CHANGED:'La última lectura de Trello ya no está vigente o la tarjeta cambió. Ve a Operación, pulsa «Actualizar todo y analizar» y vuelve a intentarlo.',
   NO_SOURCE:'Falta la lectura que originó la alerta. Actualiza las fuentes.',
   MISSING_VALUE:'Indica una fecha y hora de vencimiento futura.',INVALID_REQUEST:'La alternativa seleccionada no admite esta acción.',
   INVALID_SUGGESTION:'El modelo devolvió una sugerencia fuera del formato permitido. No se guardó; puedes reintentar o elegir otra alternativa.',

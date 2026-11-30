@@ -1,4 +1,6 @@
-import {createProject,listProjects,ProjectError,type ProjectRequest} from '../projects/service.js';
+import type {ReasoningEffort} from '@dev-project-agent/contracts';
+import {readAiPreference,saveAiPreference} from '../projects/ai-preference.js';
+import {createProject,listBranches,listProjects,listProjectSources,renameProject,ProjectError,type ProjectRequest} from '../projects/service.js';
 import type {AssistantWorkflows} from '../assistant/workflows.js';
 import {registerAssistantRoutes} from '../assistant/routes.js';
 import type {AgentProvider} from '../../providers/agents.js';
@@ -118,12 +120,37 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
     return {projects:await listProjects(options.database,user.id)};
   });
   const projectMessages:Record<string,[number,string]>={
-    FORBIDDEN:[403,'Solo quien ya gestiona un proyecto puede crear otro.'],INVALID_NAME:[400,'Indica un nombre de hasta 120 caracteres.'],
+    FORBIDDEN:[403,'Solo quien ya gestiona un proyecto puede crear otro.'],NOT_FOUND:[404,'No se encontró el proyecto o no lo gestionas.'],INVALID_NAME:[400,'Indica un nombre de hasta 120 caracteres.'],
     INVALID_BOARD:[400,'Indica el enlace o identificador de un tablero de Trello con al menos una lista abierta.'],BOARD_NOT_ACCESSIBLE:[400,'La conexión de Trello no tiene acceso a ese tablero.'],
     INVALID_REPOSITORY:[400,'Revisa el propietario, el repositorio y la rama de GitHub.'],REPOSITORY_NOT_ACCESSIBLE:[400,'La conexión de GitHub no tiene acceso a ese repositorio o la rama no existe.'],
-    SOURCE_IN_USE:[409,'Ese tablero o repositorio ya está conectado a un proyecto que no gestionas.'],
+    SOURCE_NOT_ACCESSIBLE:[400,'La conexión de GitHub no tiene acceso a ese repositorio.'],SOURCE_IN_USE:[409,'Ese tablero o repositorio ya está conectado a un proyecto que no gestionas.'],
     CREDENTIALS_REQUIRED:[503,'Configura la conexión de Trello del servicio antes de crear proyectos.'],SOURCE_UNAVAILABLE:[503,'Trello o GitHub no respondieron. Vuelve a intentar.'],
   };
+  const projectSources=()=>({trello:options.trello?.credentials??null,githubToken:options.supervision?.githubToken??null,...(options.trello?.fetcher?{fetcher:options.trello.fetcher}:{})});
+  const projectFailure=(error:unknown,request:{id:string},reply:import('fastify').FastifyReply)=>{
+    if(!(error instanceof ProjectError))throw error;
+    const [status,message]=projectMessages[error.code]??[400,'No se pudo crear el proyecto.'];
+    return reply.code(status).send({code:error.code,message,requestId:request.id});
+  };
+  app.get('/projects/sources',{config:{rateLimit:{max:20,timeWindow:'1 minute'}}},async(request,reply)=>{
+    const user=await requireUser(request,reply);if(!user)return reply;
+    try{return await listProjectSources(options.database,user,projectSources());}catch(error){return projectFailure(error,request,reply);}
+  });
+  app.get<{Querystring:{owner:string;repository:string}}>('/projects/sources/branches',{
+    schema:{querystring:{type:'object',required:['owner','repository'],properties:{owner:{type:'string',minLength:1,maxLength:100},repository:{type:'string',minLength:1,maxLength:100}}}},
+    config:{rateLimit:{max:30,timeWindow:'1 minute'}},
+  },async(request,reply)=>{
+    const user=await requireUser(request,reply);if(!user)return reply;
+    const sources=projectSources();
+    try{return {branches:await listBranches(options.database,user,request.query.owner,request.query.repository,sources.githubToken,sources.fetcher)};}catch(error){return projectFailure(error,request,reply);}
+  });
+  app.patch<{Params:{projectId:string};Body:{name:string}}>('/projects/:projectId',{
+    schema:{params:{type:'object',required:['projectId'],properties:{projectId:{type:'string',format:'uuid'}}},body:{type:'object',additionalProperties:false,required:['name'],properties:{name:{type:'string',minLength:1,maxLength:120}}}},
+    onRequest:[app.csrfProtection],config:{rateLimit:{max:10,timeWindow:'1 minute'}},
+  },async(request,reply)=>{
+    const user=await requireUser(request,reply);if(!user)return reply;
+    try{return await renameProject(options.database,user,request.params.projectId,request.body.name);}catch(error){return projectFailure(error,request,reply);}
+  });
   app.post<{Body:ProjectRequest}>('/projects',{
     schema:{body:{type:'object',additionalProperties:false,required:['name','trelloBoard'],properties:{
       name:{type:'string',minLength:1,maxLength:120},trelloBoard:{type:'string',minLength:8,maxLength:300},
@@ -132,12 +159,8 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
     onRequest:[app.csrfProtection],config:{rateLimit:{max:5,timeWindow:'1 minute'}},
   },async(request,reply)=>{
     const user=await requireUser(request,reply);if(!user)return reply;
-    try{return reply.code(201).send(await createProject(options.database as Parameters<typeof createProject>[0],user,request.body,{trello:options.trello?.credentials??null,githubToken:options.supervision?.githubToken??null,...(options.trello?.fetcher?{fetcher:options.trello.fetcher}:{})}));}
-    catch(error){
-      if(!(error instanceof ProjectError))throw error;
-      const [status,message]=projectMessages[error.code]??[400,'No se pudo crear el proyecto.'];
-      return reply.code(status).send({code:error.code,message,requestId:request.id});
-    }
+    try{return reply.code(201).send(await createProject(options.database as Parameters<typeof createProject>[0],user,request.body,projectSources()));}
+    catch(error){return projectFailure(error,request,reply);}
   });
   if(options.notifications)registerNotificationRoutes(app,options.notifications,requireUser,repository);
   if (options.trello) registerTrelloRoutes(app, options.trello, requireUser, repository);
@@ -216,6 +239,32 @@ export async function registerAuth(app: FastifyInstance, options: AuthOptions) {
       return reply.code(403).send({ code: 'FORBIDDEN', message: 'Esta operación requiere permisos de gestor.', requestId: request.id });
     }
     return { members: await repository.members(project.id) };
+  });
+
+  const projectParams = { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string', format: 'uuid' } } };
+  app.get<{ Params: { projectId: string } }>('/projects/:projectId/ai-preference', { schema: { params: projectParams } }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return reply;
+    const project = await repository.projectForUser(user.id, request.params.projectId);
+    if (!project) return reply.code(404).send({ code: 'NOT_FOUND', message: 'No se encontró el recurso solicitado.', requestId: request.id });
+    return { preference: await readAiPreference(options.database, project.id) };
+  });
+  app.put<{ Params: { projectId: string }; Body: { model: string; reasoningEffort: ReasoningEffort | null; dataConsent: boolean } }>('/projects/:projectId/ai-preference', {
+    schema: { params: projectParams, body: { type: 'object', additionalProperties: false, required: ['model', 'reasoningEffort', 'dataConsent'], properties: {
+      model: { type: 'string', minLength: 1, maxLength: 100 }, reasoningEffort: { anyOf: [{ type: 'null' }, { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'] }] }, dataConsent: { type: 'boolean' } } } },
+    onRequest: [app.csrfProtection],
+  }, async (request, reply) => {
+    const user = await requireUser(request, reply);
+    if (!user) return reply;
+    const project = await repository.projectForUser(user.id, request.params.projectId);
+    if (!project) return reply.code(404).send({ code: 'NOT_FOUND', message: 'No se encontró el recurso solicitado.', requestId: request.id });
+    if (project.role !== 'manager') {
+      await repository.audit(project.id, user.id, 'project.ai_preference', 'denied', project.id);
+      return reply.code(403).send({ code: 'FORBIDDEN', message: 'Esta operación requiere permisos de gestor.', requestId: request.id });
+    }
+    const preference = await saveAiPreference(options.database, project.id, user.id, request.body);
+    await repository.audit(project.id, user.id, 'project.ai_preference', 'succeeded', project.id);
+    return { preference };
   });
 
   app.put<{ Params: { projectId: string; userId: string }; Body: { trelloMemberId: string | null } }>('/projects/:projectId/members/:userId/trello-member', {

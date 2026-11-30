@@ -7,9 +7,9 @@ import type {
   ProviderOverview,
   ReasoningEffort,
 } from '@dev-project-agent/contracts';
-import { AgentModelSelect } from './AgentModelSelect';
+import { ModelSettings } from './ModelSettings';
 import { providerDestination } from './agentProviders';
-import { ReasoningSelect, effortLabels } from './ReasoningSelect';
+import { effortLabels } from './ReasoningSelect';
 import { Icon } from './Workspace';
 import type { Dispatch, SetStateAction } from 'react';
 import { getStateConfig, categories, severityLabels, checks, explain, dates, read } from './codeReviewShared';
@@ -426,28 +426,7 @@ export function CodeAnalysesTab({
                   </div>
 
                   <div className="editor-model-row" style={{ marginTop: '14px' }}>
-                    <AgentModelSelect
-                      id="code-model-prepare"
-                      models={provider?.connection.models ?? []}
-                      value={model}
-                      onChange={val => {
-                        setModel(val);
-                        setEffort('');
-                        setConsent(false);
-                      }}
-                      disabled={busy || running || !connected}
-                    />
-
-                    <ReasoningSelect
-                      id="code-effort-prepare"
-                      model={selectedModel}
-                      value={effort}
-                      onChange={val => {
-                        setEffort(val);
-                        setConsent(false);
-                      }}
-                      disabled={busy || running || !connected}
-                    />
+                    <ModelSettings id="code-model-prepare" providers={provider} model={model} effort={effort} onModel={value => { setModel(value); setConsent(false); }} onEffort={value => { setEffort(value); setConsent(false); }} disabled={busy || running || !connected} />
                   </div>
 
                   <div className="editor-field full-width" style={{ marginTop: '14px' }}>

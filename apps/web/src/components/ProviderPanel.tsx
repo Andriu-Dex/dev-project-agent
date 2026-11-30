@@ -57,7 +57,7 @@ export function ProviderPanel({project,csrfToken}:{project:ProjectAccess;csrfTok
       <div className="section-heading">
         <div>
           <h2 id="provider-title">ChatGPT y evaluación del proveedor</h2>
-          <p className="muted">Evalúa el proveedor con seis casos sintéticos de seguimiento. Esta prueba no envía datos de UTAPED y puede consumir uso de tu plan de ChatGPT.</p>
+          <p className="muted">Evalúa el proveedor con seis casos sintéticos de seguimiento. Esta prueba no envía datos del proyecto y puede consumir uso de tu plan de ChatGPT.</p>
         </div>
         <button
           type="button"

@@ -129,6 +129,14 @@ export interface ProjectAccess {
   trelloMemberId?: string | null;
 }
 
+export interface ProjectSummary extends ProjectAccess {
+  createdAt: string;
+  trelloBoardId: string | null;
+  github: { owner: string; repository: string; branch: string } | null;
+  memberCount: number;
+  policyConfirmed: boolean;
+}
+
 export interface GitHubSnapshot {
   repository: { owner: string; name: string; defaultBranch: string };
   branch: string;
@@ -181,6 +189,7 @@ export interface ProviderConnection {
   models:{slug:string;displayName:string;reasoningEfforts?:ReasoningEffort[]}[];
 }
 export type ReasoningEffort='low'|'medium'|'high'|'xhigh'|'max';
+export interface AiPreference {model:string;reasoningEffort:ReasoningEffort|null;dataConsent:boolean;updatedAt:string}
 export interface ProviderCaseOutput {
   caseId:string;classification:'overdue'|'completed'|'on_schedule'|'insufficient_data';
   evidenceIds:string[];requiresHumanApproval:boolean;recommendation:string;unknowns:string[];
@@ -196,7 +205,7 @@ export interface ProviderEvaluation {
   createdAt:string;finishedAt:string|null;errorCode:string|null;
   result:{cases:ProviderCaseResult[];passed:number;total:number;requiresHumanReview:true;productionReady:false}|null;
 }
-export interface ProviderOverview {connection:ProviderConnection;evaluations:ProviderEvaluation[]}
+export interface ProviderOverview {connection:ProviderConnection;evaluations:ProviderEvaluation[];preference?:AiPreference|null}
 
 export interface OllamaModel {
   digest?:string;

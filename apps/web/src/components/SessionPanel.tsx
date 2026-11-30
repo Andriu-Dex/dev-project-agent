@@ -3,7 +3,7 @@ import {ThemeToggle} from './ThemeToggle';
 import {AssistantChat} from './AssistantChat';
 import {WorkProgress} from './WorkProgress';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { ProjectAccess, SessionResponse, ProjectRole } from '@dev-project-agent/contracts';
+import type { ProjectSummary, SessionResponse, ProjectRole } from '@dev-project-agent/contracts';
 import {Workspace, Icon} from './Workspace';
 import {OverviewPage} from './OverviewPage';
 import {PlanningPage} from './PlanningPage';
@@ -14,6 +14,7 @@ import {AppearanceSettings} from './AppearanceSettings';
 import {OperationsSettings} from './OperationsSettings';
 import {TrackingSettings} from './TrackingSettings';
 import { ProviderPanel } from './ProviderPanel';
+import { DefaultModelCard } from './DefaultModelCard';
 import { OllamaPanel } from './OllamaPanel';
 import {CodeReviewPanel} from './CodeReviewPanel';
 import {ReportsPanel} from './ReportsPanel';
@@ -39,18 +40,23 @@ export function SessionPanel() {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [memberError, setMemberError] = useState('');
   const [sourceRevision,setSourceRevision]=useState(0);
-  const [projects,setProjects]=useState<ProjectAccess[]>([]);
+  const [projects,setProjects]=useState<ProjectSummary[]>([]);
+  const [projectsLoadedFor,setProjectsLoadedFor]=useState<string|null>(null);
   const [activeProjectId,setActiveProjectId]=useState(()=>{try{return localStorage.getItem('active-project')??'';}catch{return '';}});
   const authenticatedUser=session?.authenticated?session.user.id:undefined;
   useEffect(()=>{
-    if(!authenticatedUser)return;
+    if(!authenticatedUser){setProjects([]);setProjectsLoadedFor(null);return;}
     const controller=new AbortController();
-    void fetch('/api/v1/projects',{signal:controller.signal}).then(response=>response.ok?response.json():null).then(body=>{if(body)setProjects(body.projects);}).catch(()=>{});
+    void fetch('/api/v1/projects',{signal:controller.signal})
+      .then(response=>response.ok?response.json():null)
+      .then(body=>{if(controller.signal.aborted)return;if(body)setProjects(body.projects);setProjectsLoadedFor(authenticatedUser);})
+      .catch(()=>{if(!controller.signal.aborted)setProjectsLoadedFor(authenticatedUser);});
     return ()=>controller.abort();
   },[authenticatedUser]);
   function selectProject(projectId:string){setActiveProjectId(projectId);try{localStorage.setItem('active-project',projectId);}catch{/* Selection still works for this tab. */}}
+  const waitingStoredProject=Boolean(session?.authenticated&&session.project&&activeProjectId&&activeProjectId!==session.project.id&&projectsLoadedFor!==session.user.id);
   // The session reports the first membership; a stored selection wins only while the user still belongs to that project.
-  const activeSession=session?.authenticated&&session.project?{...session,project:projects.find(project=>project.id===activeProjectId)??session.project}:null;
+  const activeSession=session?.authenticated&&session.project&&!waitingStoredProject?{...session,project:projects.find(project=>project.id===activeProjectId)??session.project}:null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,6 +122,7 @@ export function SessionPanel() {
         {{
           integrations: (
             <>
+              <DefaultModelCard {...props} />
               <ProviderPanel {...props} />
               <OllamaPanel {...props} />
             </>
@@ -153,7 +160,7 @@ export function SessionPanel() {
           ),
           notifications: <NotificationSettings {...props} />,
           appearance: <AppearanceSettings />,
-          projects: <ProjectSettings projects={projects} csrfToken={activeSession.csrfToken} canCreate={projects.some(item=>item.canManageProject)} onCreated={created=>{setProjects(current=>[...current,created]);selectProject(created.id);}} />,
+          projects: <ProjectSettings projects={projects} csrfToken={activeSession.csrfToken} canCreate={projects.some(item=>item.canManageProject)} onCreated={created=>{setProjects(current=>[...current,created]);selectProject(created.id);}} onUpdated={updated=>setProjects(current=>current.map(item=>item.id===updated.id?updated:item))} />,
           team: (
             <div className="proposal-editor-card">
               <header className="editor-card-header">
@@ -222,12 +229,13 @@ export function SessionPanel() {
       <div className="login-content">
         <section className="login-card" aria-labelledby="session-title">
           <div className="login-card-header">
-            <h2 id="session-title">{session?.authenticated ? 'Tu proyecto' : 'Iniciar sesión'}</h2>
+            <h2 id="session-title">{waitingStoredProject ? 'Cargando proyecto' : session?.authenticated ? 'Tu proyecto' : 'Iniciar sesión'}</h2>
             {!session?.authenticated && (
               <p className="login-card-subtitle">Ingresa con la cuenta habilitada para tu proyecto.</p>
             )}
           </div>
           {error && <p role="alert" className="form-error login-alert">{error}</p>}
+    {waitingStoredProject && <p role="status">Cargando proyecto…</p>}
     {!session && (error
       ? <button onClick={() => setAttempt(value => value + 1)}>Reintentar acceso</button>
       : <p role="status">Comprobando sesión…</p>)}
@@ -269,7 +277,7 @@ export function SessionPanel() {
         <button className="login-submit-button" disabled={busy} type="submit">{busy ? 'Ingresando…' : 'Ingresar'}</button>
       </form>
     </>}
-    {session?.authenticated && (
+    {session?.authenticated && !waitingStoredProject && (
       <div className="login-authenticated-state">
         <p className="login-welcome">Hola, <strong>{session.user.displayName}</strong>.</p>
         {session.project ? (

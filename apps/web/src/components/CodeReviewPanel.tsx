@@ -368,14 +368,10 @@ export function CodeReviewPanel({
       {/* Hero Context Banner matching proposals-hero-banner */}
       <section className="proposals-hero-banner">
         <div className="proposals-hero-main">
-          <div className="proposals-live-badge">
-            <span className="live-pulse-dot" />
-            <span>INSPECCIÓN DE CÓDIGO · GITHUB + 3 AGENTES IA</span>
-          </div>
-          <h2 className="proposals-hero-title">Revisión de Código y Correcciones</h2>
+          <h2 className="proposals-hero-title">Revisión del código del repositorio</h2>
           <p className="proposals-hero-subtitle">
-            Inspección de calidad sobre commits de GitHub, formulación secuencial de parches mediante agentes IA
-            con verificación previa y publicación controlada mediante Pull Requests hacia develop.
+            Analiza los cambios recientes en GitHub, propone correcciones revisadas por los agentes y, solo si lo
+            autorizas, las publica como Pull Request hacia develop. Nunca hace merge.
           </p>
         </div>
 
@@ -543,6 +539,14 @@ export function CodeReviewPanel({
       )}
 
       {/* Modern Tabs Navigation */}
+      <div className="next-step-banner code-flow-guide">
+        <ol>
+          <li><strong>Nuevo análisis</strong>: los agentes revisan los cambios recientes del repositorio. Resultado en <button type="button" className="link-button" onClick={() => setActiveTab('analyses')}>Análisis y Hallazgos</button>.</li>
+          <li>En un hallazgo, pulsa <strong>Preparar corrección</strong>: se redacta y revisa un parche.</li>
+          <li>En <button type="button" className="link-button" onClick={() => setActiveTab('proposals')}>Correcciones de Código</button>, decide sobre la corrección.</li>
+          <li>Si la apruebas, publícala como Pull Request en <button type="button" className="link-button" onClick={() => setActiveTab('publications')}>Publicaciones y PRs</button>. El merge lo haces tú en GitHub.</li>
+        </ol>
+      </div>
       <div className="code-tabs-container">
         <div className="code-nav-tabs" role="tablist">
           <button

@@ -3,7 +3,7 @@ import type { ProjectAccess, TrackingResponse, TrelloItem, TrelloOverview } from
 import { localDate } from './OverviewPage';
 import { Icon, navigate } from './Workspace';
 import { Pagination } from './Pagination';
-import { AcceptanceSection, CodeEvidence, TeamWorkload } from './PlanningInsights';
+import { AcceptanceSection, CodeEvidence, PendingAcceptances, TeamWorkload } from './PlanningInsights';
 
 const stateLabels: Record<string, string> = {
   pending: 'Pendiente',
@@ -226,6 +226,8 @@ export function PlanningPage({ project, csrfToken }: { project: ProjectAccess; c
           </button>
         </div>
       </section>
+
+      <PendingAcceptances projectId={project.id} items={items} onOpen={setSelected} />
 
       {error && (
         <div role="alert" className="planning-alert-banner">

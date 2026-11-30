@@ -13,6 +13,9 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Project management', 
   beforeEach(() => { remoteAddress = '127.0.4.' + (++addressIndex); });
   const fetcher: typeof fetch = async input => {
     const url = new URL(String(input));
+    if (url.pathname === '/1/members/me/boards') return Response.json([{ id: boardId, name: 'Board', shortLink: 'Ab12Cd34' }, { id: 'bad', name: 'Invalid' }]);
+    if (url.pathname === '/user/repos') return Response.json([{ owner: { login: 'Andriu-Dex' }, name: 'visionpass', default_branch: 'main', private: true }]);
+    if (url.pathname === '/repos/Andriu-Dex/visionpass/branches') return Response.json([{ name: 'main' }, { name: 'develop' }]);
     if (url.hostname === 'api.trello.com') return url.pathname.endsWith('/Ab12Cd34') ? Response.json({ id: boardId, name: 'Board', lists: [{ id: listId, name: 'Backlog' }] }) : new Response('', { status: 404 });
     return new Response('{}', { status: githubStatus });
   };
@@ -66,8 +69,38 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Project management', 
     await client.query('DELETE FROM project_memberships WHERE project_id=$1', [other]);
     await client.query('DELETE FROM trello_connections WHERE project_id=$1', [other]);
   });
+  it('lists the boards, repositories and branches reachable by the service credentials to managers only', async () => {
+    expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects/sources', headers: viewer })).statusCode).toBe(403);
+    expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects/sources', headers: manager })).json()).toEqual({
+      boards: [{ id: boardId, name: 'Board', shortLink: 'Ab12Cd34' }], repositories: [{ owner: 'Andriu-Dex', repository: 'visionpass', defaultBranch: 'main', private: true }] });
+    expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects/sources/branches?owner=Andriu-Dex&repository=visionpass', headers: manager })).json()).toEqual({ branches: ['main', 'develop'] });
+    expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects/sources/branches?owner=a%20b&repository=x', headers: manager })).json().code).toBe('INVALID_REPOSITORY');
+  });
+
   it('lists only the projects where the user is a member', async () => {
     expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects', headers: manager })).json().projects.map((project: { name: string }) => project.name).sort()).toEqual(['Existing project', 'VisionPass']);
     expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects', headers: viewer })).json().projects.map((project: { name: string }) => project.name)).toEqual(['Existing project']);
+  });
+
+  it('stores the project model preference only from its manager', async () => {
+    const project = (await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects', headers: viewer })).json().projects[0];
+    const url = `/api/v1/projects/${project.id}/ai-preference`;
+    expect((await app.inject({ remoteAddress, method: 'GET', url, headers: viewer })).json()).toEqual({ preference: null });
+    const payload = { model: 'gpt-test', reasoningEffort: 'medium', dataConsent: true };
+    expect((await app.inject({ remoteAddress, method: 'PUT', url, headers: viewer, payload })).statusCode).toBe(403);
+    expect((await app.inject({ remoteAddress, method: 'PUT', url, headers: manager, payload: { ...payload, reasoningEffort: 'extreme' } })).statusCode).toBe(400);
+    expect((await app.inject({ remoteAddress, method: 'PUT', url, headers: manager, payload })).json().preference).toMatchObject(payload);
+    expect((await app.inject({ remoteAddress, method: 'PUT', url, headers: manager, payload: { ...payload, reasoningEffort: null } })).json().preference.reasoningEffort).toBeNull();
+    expect((await app.inject({ remoteAddress, method: 'GET', url, headers: viewer })).json().preference).toMatchObject({ model: 'gpt-test', dataConsent: true });
+  });
+
+  it('shows project sources and lets only its manager rename it', async () => {
+    const projects = (await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects', headers: manager })).json().projects;
+    const created = projects.find((project: { name: string }) => project.name === 'VisionPass');
+    const existing = projects.find((project: { name: string }) => project.name === 'Existing project');
+    expect(created).toMatchObject({ trelloBoardId: boardId, github: { owner: 'example', repository: 'visionpass', branch: 'develop' }, memberCount: 1, policyConfirmed: false });
+    expect((await app.inject({ remoteAddress, method: 'PATCH', url: `/api/v1/projects/${existing.id}`, headers: viewer, payload: { name: 'Taken' } })).statusCode).toBe(404);
+    const renamed = await app.inject({ remoteAddress, method: 'PATCH', url: `/api/v1/projects/${created.id}`, headers: manager, payload: { name: '  VisionPass Access  ' } });
+    expect(renamed.json()).toMatchObject({ id: created.id, name: 'VisionPass Access' });
   });
 });
