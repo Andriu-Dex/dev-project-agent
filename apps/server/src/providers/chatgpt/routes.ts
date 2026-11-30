@@ -1,5 +1,6 @@
 import type {FastifyInstance,FastifyReply,FastifyRequest} from 'fastify';
 import type {AuthRepository,AuthUser} from '../../modules/auth/repository.js';
+import {CHATGPT_CALLBACK_CSP,renderChatGPTCallbackPage} from './callback-page.js';
 import {ChatGPTService,providerCode} from './service.js';
 import type {ConnectionBinding} from './connection.js';
 import type {ReasoningEffort} from '@dev-project-agent/contracts';
@@ -31,13 +32,13 @@ export function registerChatGPTRoutes(app:FastifyInstance,service:ChatGPTService
     try{return await service.authorize(context.binding);}catch(error){return failure(error,reply);}
   });
   app.get<{Params:{projectId:string}}>('/projects/:projectId/chatgpt/callback',{schema:{params}},async(request,reply)=>{
-    reply.header('Content-Security-Policy',"default-src 'none'; base-uri 'none'; frame-ancestors 'none'");reply.header('Referrer-Policy','no-referrer');
+    reply.header('Content-Security-Policy',CHATGPT_CALLBACK_CSP);reply.header('Referrer-Policy','no-referrer');
     const context=await access(request,reply,true);if(!context)return reply;
     try{
       await service.callback(context.binding,new URL(request.url,service.options.callbackOrigin));
-      return reply.type('text/html; charset=utf-8').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>ChatGPT conectado</title><h1>ChatGPT conectado</h1><p>Identidad, permisos y modelos verificados. Puedes cerrar esta pestaña y volver al panel. La evaluación se inicia desde el panel y utiliza solo datos sintéticos.</p></html>');
+      return reply.type('text/html; charset=utf-8').send(renderChatGPTCallbackPage('success'));
     }catch(error){
-      return reply.code(providerCode(error)==='INVALID_STATE'?400:503).type('text/html; charset=utf-8').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Conexión no completada</title><h1>No se pudo conectar ChatGPT</h1><p>Vuelve al panel para revisar el estado e iniciar un nuevo intento. No compartas la dirección de esta página.</p></html>');
+      return reply.code(providerCode(error)==='INVALID_STATE'?400:503).type('text/html; charset=utf-8').send(renderChatGPTCallbackPage('error'));
     }
   });
   app.post<{Params:{projectId:string}}>('/projects/:projectId/chatgpt/disconnect',{schema:{params},onRequest:[app.csrfProtection]},async(request,reply)=>{
