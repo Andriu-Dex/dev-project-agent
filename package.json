@@ -22,6 +22,7 @@
     "typecheck": "npm run build --workspace @dev-project-agent/contracts && npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "test:db": "node --env-file=.env scripts/check-database.mjs",
+    "demo:check": "node --env-file=.env --import tsx scripts/demo-preflight.ts",
     "start": "node --env-file=.env apps/server/dist/index.js",
     "user:create": "node --env-file=.env --import tsx scripts/manage-user.ts create",
     "user:reset": "node --env-file=.env --import tsx scripts/manage-user.ts reset",

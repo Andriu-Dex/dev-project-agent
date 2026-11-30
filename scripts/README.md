@@ -15,6 +15,7 @@ Run npm commands from the repository root. Routine commands remain in `package.j
 - `test` retains all tracked unit tests, including benchmark-support tests, while excluding local working directories and package copies.
 - Prefer `test:isolated` for PostgreSQL workflows: it provisions a disposable database and removes external credentials from test processes. Individual `test:*-db` wrappers remain available for controlled diagnostic environments; several services recover in-progress jobs when initialized, so do not run those wrappers against operational data casually.
 - `test:ui` is a synthetic browser workflow and needs its documented local prerequisites.
+- `demo:check -- "<project name>" [dashboard URL]` is a read-only readiness check before a live demonstration: dashboard and database, freshness of the latest Trello reading against the policy window, ChatGPT connection, project default model, Trello/GitHub read access, Trello writes, e-mail configuration, idle agents, and the alerts, acceptances and proposals available to show. It never writes to the database, Trello or GitHub.
 
 ## Optional source/provider diagnostics
 
