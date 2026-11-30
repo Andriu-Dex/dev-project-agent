@@ -20,7 +20,8 @@ export async function registerAcceptance(database:TrelloDatabase,projectId:strin
   if(!['accepted','rejected'].includes(body.decision)||!body.acceptedByName.trim()||body.acceptedByName.length>200||(body.note??'').length>2000)throw new OperationError('INVALID_REQUEST');
   // The link is rendered in the dashboard, so only web URLs are stored.
   if(body.evidenceUrl?.trim()){let url:URL;try{url=new URL(body.evidenceUrl.trim());}catch{throw new OperationError('INVALID_REQUEST');}if(!['http:','https:'].includes(url.protocol))throw new OperationError('INVALID_REQUEST');}
-  const decided=new Date(body.decidedAt);if(!Number.isFinite(decided.getTime()))throw new OperationError('INVALID_REQUEST');
+  const decided=new Date(body.decidedAt);// A decision cannot be recorded before it happens; five minutes absorb client clock drift.
+  if(!Number.isFinite(decided.getTime())||decided.getTime()>Date.now()+5*60_000)throw new OperationError('INVALID_REQUEST');
   const policy=await readTrackingPolicy(database,projectId);if(!policy)throw new OperationError('NO_SOURCE');
   const snapshot=(await database.query<{data:TrelloSnapshot}>('SELECT data FROM trello_snapshots WHERE project_id=$1 ORDER BY imported_at DESC,id DESC LIMIT 1',[projectId])).rows[0];
   const item=snapshot?.data.items.find(value=>value.id===itemId);

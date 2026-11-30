@@ -58,6 +58,7 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Deliverable acceptanc
     expect((await app.inject({ remoteAddress, method: 'POST', url, headers: viewer, payload: body })).statusCode).toBe(403);
     expect((await app.inject({ remoteAddress, method: 'POST', url, headers: manager, payload: { ...body, expectedSourceHash: 'b'.repeat(64) } })).json().code).toBe('CONFLICT');
     expect((await app.inject({ remoteAddress, method: 'POST', url, headers: manager, payload: { ...body, evidenceUrl: 'javascript:alert(1)' } })).statusCode).toBe(400);
+    expect((await app.inject({ remoteAddress, method: 'POST', url, headers: manager, payload: { ...body, decidedAt: new Date(Date.now() + 86_400_000).toISOString() } })).statusCode).toBe(400);
     expect((await app.inject({ remoteAddress, method: 'POST', url, headers: manager, payload: { ...body, decision: 'rejected' } })).statusCode).toBe(200);
     const second = await app.inject({ remoteAddress, method: 'POST', url, headers: manager, payload: { ...body, evidenceUrl: 'https://example.com/acta' } });
     expect(second.json().acceptances).toEqual([expect.objectContaining({ itemId, version: 2, decision: 'accepted', evidenceUrl: 'https://example.com/acta' })]);
