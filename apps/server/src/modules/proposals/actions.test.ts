@@ -13,6 +13,12 @@ describe('Bounded Trello change families',()=>{
     const state=buildAction(item,source,policy,{family:'state',label:'COMPLETADA'});expect(state).toMatchObject({proposedLabels:['BAJA','COMPLETADA','DELIVERY'],proposedDueComplete:true});
     item.labelNames.push('BLOQUEADA');expect(()=>buildAction(item,source,policy,{family:'state',label:'COMPLETADA'})).toThrow();expect(()=>buildAction(item,source,policy,{family:'priority',label:'UNMAPPED'})).toThrow();
   });
+  it('removes only the configured acceptance label and keeps the completion flag',()=>{
+    const source=snapshot(),item=source.items[0]!;item.labelNames.push('ACEPTACIÓN PENDIENTE','DELIVERY');
+    expect(buildAction(item,source,policy,{family:'acceptance',label:'ACEPTACIÓN PENDIENTE'})).toMatchObject({type:'trello_state_change',proposedLabels:['DELIVERY','PENDIENTE'],proposedDueComplete:item.dueComplete});
+    expect(()=>buildAction(item,source,policy,{family:'acceptance',label:'DELIVERY'})).toThrow();
+    item.labelNames=item.labelNames.filter(label=>label!=='ACEPTACIÓN PENDIENTE');expect(()=>buildAction(item,source,policy,{family:'acceptance',label:'ACEPTACIÓN PENDIENTE'})).toThrow();
+  });
   it('requires coherent dates and eligible, nonempty members',()=>{
     const source=snapshot(),item=source.items[0]!,due=new Date(Date.now()+2*86_400_000).toISOString(),start=new Date(Date.now()+86_400_000).toISOString();
     expect(buildAction(item,source,policy,{family:'dates',start,due}).type).toBe('trello_dates_change');expect(()=>buildAction(item,source,policy,{family:'dates',start:due,due:start})).toThrow();

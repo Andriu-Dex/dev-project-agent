@@ -1,8 +1,9 @@
+import { ProjectSettings } from './ProjectSettings';
 import {ThemeToggle} from './ThemeToggle';
 import {AssistantChat} from './AssistantChat';
 import {WorkProgress} from './WorkProgress';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { SessionResponse, ProjectRole } from '@dev-project-agent/contracts';
+import type { ProjectSummary, SessionResponse, ProjectRole } from '@dev-project-agent/contracts';
 import {Workspace, Icon} from './Workspace';
 import {OverviewPage} from './OverviewPage';
 import {PlanningPage} from './PlanningPage';
@@ -13,13 +14,14 @@ import {AppearanceSettings} from './AppearanceSettings';
 import {OperationsSettings} from './OperationsSettings';
 import {TrackingSettings} from './TrackingSettings';
 import { ProviderPanel } from './ProviderPanel';
+import { DefaultModelCard } from './DefaultModelCard';
 import { OllamaPanel } from './OllamaPanel';
 import {CodeReviewPanel} from './CodeReviewPanel';
 import {ReportsPanel} from './ReportsPanel';
 import { ProposalPanel } from './ProposalPanel';
 import { OperationsPage } from './OperationsPage';
 
-interface Member { id: string; displayName: string; role: ProjectRole }
+interface Member { id: string; displayName: string; role: ProjectRole; trelloMemberId?: string | null }
 
 async function readResponse(response: Response): Promise<SessionResponse> {
   const body = await response.json();
@@ -38,6 +40,23 @@ export function SessionPanel() {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [memberError, setMemberError] = useState('');
   const [sourceRevision,setSourceRevision]=useState(0);
+  const [projects,setProjects]=useState<ProjectSummary[]>([]);
+  const [projectsLoadedFor,setProjectsLoadedFor]=useState<string|null>(null);
+  const [activeProjectId,setActiveProjectId]=useState(()=>{try{return localStorage.getItem('active-project')??'';}catch{return '';}});
+  const authenticatedUser=session?.authenticated?session.user.id:undefined;
+  useEffect(()=>{
+    if(!authenticatedUser){setProjects([]);setProjectsLoadedFor(null);return;}
+    const controller=new AbortController();
+    void fetch('/api/v1/projects',{signal:controller.signal})
+      .then(response=>response.ok?response.json():null)
+      .then(body=>{if(controller.signal.aborted)return;if(body)setProjects(body.projects);setProjectsLoadedFor(authenticatedUser);})
+      .catch(()=>{if(!controller.signal.aborted)setProjectsLoadedFor(authenticatedUser);});
+    return ()=>controller.abort();
+  },[authenticatedUser]);
+  function selectProject(projectId:string){setActiveProjectId(projectId);try{localStorage.setItem('active-project',projectId);}catch{/* Selection still works for this tab. */}}
+  const waitingStoredProject=Boolean(session?.authenticated&&session.project&&activeProjectId&&activeProjectId!==session.project.id&&projectsLoadedFor!==session.user.id);
+  // The session reports the first membership; a stored selection wins only while the user still belongs to that project.
+  const activeSession=session?.authenticated&&session.project&&!waitingStoredProject?{...session,project:projects.find(project=>project.id===activeProjectId)??session.project}:null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,8 +68,8 @@ export function SessionPanel() {
     return () => controller.abort();
   }, [attempt]);
 
-  const projectId = session?.authenticated ? session.project?.id : undefined;
-  const canManage = session?.authenticated && session.project?.canManageProject;
+  const projectId = activeSession?.project?.id;
+  const canManage = activeSession?.project?.canManageProject;
   useEffect(() => {
     setMembers(null);
     setMemberError('');
@@ -89,10 +108,10 @@ export function SessionPanel() {
     }
   }
 
-  if(session?.authenticated&&session.project)return <><Workspace session={session} logout={()=>void submit()} render={(page,project)=>{
-    const props={project,csrfToken:session.csrfToken};
+  if(activeSession?.project)return <><Workspace key={activeSession.project.id} session={activeSession} projects={projects} onSelectProject={selectProject} logout={()=>void submit()} render={(page,project)=>{
+    const props={project,csrfToken:activeSession.csrfToken};
     if(page==='overview')return <OverviewPage project={project}/>;
-    if(page==='planning')return <PlanningPage key={sourceRevision} project={project}/>;
+    if(page==='planning')return <PlanningPage key={sourceRevision} project={project} csrfToken={activeSession.csrfToken}/>;
     if(page==='alerts')return <AlertsPage {...props}/>;
     if(page==='proposals')return <><WorkProgress projectId={project.id}/><ProposalPanel {...props} sourceRevision={sourceRevision}/></>;
     if(page==='code')return <><WorkProgress projectId={project.id}/><CodeReviewPanel {...props}/></>;
@@ -103,6 +122,7 @@ export function SessionPanel() {
         {{
           integrations: (
             <>
+              <DefaultModelCard {...props} />
               <ProviderPanel {...props} />
               <OllamaPanel {...props} />
             </>
@@ -126,7 +146,7 @@ export function SessionPanel() {
                 <TrackingSettings
                   projectId={project.id}
                   canManage={project.canManageProject}
-                  csrfToken={session.csrfToken}
+                  csrfToken={activeSession.csrfToken}
                   onSaved={() => setSourceRevision(value => value + 1)}
                 />
               </div>
@@ -140,6 +160,7 @@ export function SessionPanel() {
           ),
           notifications: <NotificationSettings {...props} />,
           appearance: <AppearanceSettings />,
+          projects: <ProjectSettings projects={projects} csrfToken={activeSession.csrfToken} canCreate={projects.some(item=>item.canManageProject)} onCreated={created=>{setProjects(current=>[...current,created]);selectProject(created.id);}} onUpdated={updated=>setProjects(current=>current.map(item=>item.id===updated.id?updated:item))} />,
           team: (
             <div className="proposal-editor-card">
               <header className="editor-card-header">
@@ -165,6 +186,7 @@ export function SessionPanel() {
                           <span className={`member-role-badge ${member.role === 'manager' ? 'is-manager' : 'is-viewer'}`}>
                             {member.role === 'manager' ? 'Gestor' : 'Consulta'}
                           </span>
+                          <TrelloMemberLink projectId={project.id} member={member} csrfToken={activeSession.csrfToken} onSaved={setMembers} />
                         </div>
                       </div>
                     ))}
@@ -180,7 +202,7 @@ export function SessionPanel() {
         }}
       </SettingsPage>
     );
-  }}/><AssistantChat project={session.project} csrfToken={session.csrfToken}/>{error&&<div className="global-notice" role="alert">{error}</div>}</>;
+  }}/><AssistantChat key={activeSession.project.id} project={activeSession.project} csrfToken={activeSession.csrfToken}/>{error&&<div className="global-notice" role="alert">{error}</div>}</>;
   return (
     <main className="login-layout">
       <div className="login-story">
@@ -207,12 +229,13 @@ export function SessionPanel() {
       <div className="login-content">
         <section className="login-card" aria-labelledby="session-title">
           <div className="login-card-header">
-            <h2 id="session-title">{session?.authenticated ? 'Tu proyecto' : 'Iniciar sesión'}</h2>
+            <h2 id="session-title">{waitingStoredProject ? 'Cargando proyecto' : session?.authenticated ? 'Tu proyecto' : 'Iniciar sesión'}</h2>
             {!session?.authenticated && (
               <p className="login-card-subtitle">Ingresa con la cuenta habilitada para tu proyecto.</p>
             )}
           </div>
           {error && <p role="alert" className="form-error login-alert">{error}</p>}
+    {waitingStoredProject && <p role="status">Cargando proyecto…</p>}
     {!session && (error
       ? <button onClick={() => setAttempt(value => value + 1)}>Reintentar acceso</button>
       : <p role="status">Comprobando sesión…</p>)}
@@ -254,7 +277,7 @@ export function SessionPanel() {
         <button className="login-submit-button" disabled={busy} type="submit">{busy ? 'Ingresando…' : 'Ingresar'}</button>
       </form>
     </>}
-    {session?.authenticated && (
+    {session?.authenticated && !waitingStoredProject && (
       <div className="login-authenticated-state">
         <p className="login-welcome">Hola, <strong>{session.user.displayName}</strong>.</p>
         {session.project ? (
@@ -300,4 +323,20 @@ export function SessionPanel() {
       </div>
     </main>
   );
+}
+
+function TrelloMemberLink({ projectId, member, csrfToken, onSaved }: { projectId: string; member: Member; csrfToken: string; onSaved: (members: Member[]) => void }) {
+  const [options, setOptions] = useState<{ id: string; displayName: string }[]>([]), [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(`/api/v1/projects/${projectId}/trello`, { signal: controller.signal }).then(response => response.ok ? response.json() : null)
+      .then(body => { if (body) setOptions(body.latest?.data.members ?? []); }).catch(() => { });
+    return () => controller.abort();
+  }, [projectId]);
+  async function change(value: string) {
+    setError('');
+    const response = await fetch(`/api/v1/projects/${projectId}/members/${member.id}/trello-member`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken }, body: JSON.stringify({ trelloMemberId: value || null }) });
+    if (response.ok) onSaved((await response.json()).members); else setError('No se pudo guardar la vinculación.');
+  }
+  return <label className="member-trello-link">Integrante de Trello (para «Mis tareas»)<select value={member.trelloMemberId ?? ''} onChange={event => void change(event.target.value)}><option value="">Sin vincular</option>{options.map(option => <option key={option.id} value={option.id}>{option.displayName}</option>)}</select>{error && <span role="alert" className="form-error">{error}</span>}</label>;
 }

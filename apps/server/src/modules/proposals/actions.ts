@@ -12,6 +12,10 @@ export function buildAction(item:TrelloItem,snapshot:TrelloSnapshot,policy:Track
     if(!request.memberIds.length||request.memberIds.length>20||new Set(request.memberIds).size!==request.memberIds.length||request.memberIds.some(id=>!snapshot.members.some(member=>member.id===id)))throw new ProposalError('INVALID_SCOPE');
     action={type:'trello_members_change',cardId:item.id,expectedMembers:[...item.memberIds].sort(),proposedMembers:[...request.memberIds].sort()};
     if(fingerprint(action.expectedMembers)===fingerprint(action.proposedMembers))throw new ProposalError('NO_CHANGE');
+  }else if(request.family==='acceptance'){
+    // Only removes the configured pending-acceptance label; every other label and the completion flag stay as observed.
+    if(request.label!==(policy.acceptanceLabel??'ACEPTACIÓN PENDIENTE')||!item.labelNames.includes(request.label))throw new ProposalError('INVALID_SCOPE');
+    action={type:'trello_state_change',cardId:item.id,expectedLabels:[...item.labelNames].sort(),proposedLabels:item.labelNames.filter(label=>label!==request.label).sort(),expectedDueComplete:item.dueComplete,proposedDueComplete:item.dueComplete};
   }else {
     const mapping=request.family==='priority'?policy.priorityLabels??{}:policy.stateLabels??{};
     if(!Object.hasOwn(mapping,request.label))throw new ProposalError('INVALID_SCOPE');

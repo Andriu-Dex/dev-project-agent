@@ -67,9 +67,13 @@ export function Workspace({
   session,
   logout,
   render,
+  projects = [],
+  onSelectProject,
 }: {
   session: Extract<SessionResponse, { authenticated: true }>;
   logout: () => void;
+  projects?: ProjectAccess[];
+  onSelectProject?: (projectId: string) => void;
   render: (page: WorkspacePage, project: ProjectAccess) => ReactNode;
 }) {
   const [page, setPage] = useState(selected);
@@ -218,7 +222,11 @@ export function Workspace({
             <span className="project-avatar">{project.name.slice(0, 2).toUpperCase()}</span>
             {!collapsed && (
               <div className="project-info">
-                <strong>{project.name}</strong>
+                {projects.length > 1 && onSelectProject ? (
+                  <select className="project-select" aria-label="Proyecto activo" value={project.id} onChange={event => onSelectProject(event.target.value)}>
+                    {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                ) : <strong>{project.name}</strong>}
                 <small>Proyecto supervisado</small>
               </div>
             )}

@@ -16,11 +16,23 @@ Implementación del 14 de octubre de 2026, autorizada por el usuario. El correo 
 
 ## Preferencias y comportamiento
 
-Se ofrecen actividad vencida, bloqueo, próximo vencimiento, desviación, riesgo de dependencia, fallo de fuentes y reporte disponible. Se puede elegir resumen diario a una hora o aviso de novedades, recordatorios de 0 a 720 horas (0 los desactiva), silencio que puede cruzar medianoche y presupuesto de 1 a 100 mensajes diarios. Valores iniciales: automático desactivado, resumen 18:00, recordatorio cada 24 horas, silencio 21:00–08:00 y máximo 20 correos diarios. Horarios en America/Guayaquil.
+Se ofrecen actividad vencida, bloqueo, próximo vencimiento, desviación, riesgo de dependencia, fallo de fuentes, reporte disponible y estado diario. Se puede elegir resumen diario a una hora o aviso de novedades, recordatorios de 0 a 720 horas (0 los desactiva), silencio que puede cruzar medianoche y presupuesto de 1 a 100 mensajes diarios. Valores iniciales: automático desactivado, resumen 18:00, recordatorio cada 24 horas, silencio 21:00–08:00 y máximo 20 correos diarios. Horarios en America/Guayaquil.
 
 La activación comienza con novedades posteriores al guardado. **Incluir alertas actuales** incorpora explícitamente las alertas activas de los tipos seleccionados; se muestra el total activo antes de guardar. Las alertas históricas excluidas no aparecen después como recordatorios. Los recordatorios requieren una alerta abierta y previamente incluida; el seguimiento o la resolución detienen esos recordatorios. Antes de enviar se descartan avisos de alertas ya resueltas.
 
 Las observaciones repetidas no generan nuevos eventos de apertura. Un resumen agrupa hasta 500 referencias; los demás eventos quedan pendientes para otro mensaje, con límite diario. El servicio consulta periódicamente PostgreSQL y conserva la cola al cerrar el navegador. El equipo, el servicio, la base y la conexión deben estar disponibles para enviar. No se simula envío con el equipo apagado.
+
+### Estado diario
+
+**Estado diario, incluido «sin alertas»** es opcional, viene desactivado y solo funciona con el resumen programado. Una vez al día, a la hora del resumen (horario de Ecuador), envía al gestor uno de estos estados:
+
+- **Sin alertas activas**: la última supervisión terminó correctamente en las últimas 24 horas, con lectura vigente de Trello, y no hay alertas abiertas. Si hay alertas que el gestor ya atendió, dice «sin alertas nuevas; N en seguimiento».
+- **Requiere atención**: hay alertas abiertas; indica cuántas.
+- **No se pudo verificar el estado**: no hubo supervisión terminada en 24 horas, la última actualización falló o fue parcial, o la lectura de Trello no está vigente. Indica el motivo.
+
+El texto dice que la supervisión no detectó alertas; no afirma que el proyecto esté bien, porque los estados de Trello son declaraciones del equipo. Si un fallo de actualización ya se avisó con **Fallos de actualización de fuentes**, no se repite como estado diario. El estado se envía siempre al gestor, no a responsables, y respeta las horas de silencio y el máximo diario.
+
+Si el servicio o el equipo están apagados no se envía ningún correo, tampoco el de «no se pudo verificar». Que el estado diario no llegue es, en sí mismo, una señal para revisar el servicio.
 
 ## Entrega, recuperación y autoridad
 

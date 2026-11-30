@@ -39,6 +39,7 @@ export interface TrelloItem {
   archived: boolean;
   memberIds: string[];
   qualityIssues: string[];
+  shortLink?: string | null;
   planning?: TrelloPlanning;
 }
 export interface TrelloPlanning {
@@ -71,11 +72,15 @@ export interface TrackingPolicyResponse {
   dueSoonHours: number;
   staleAfterMinutes: number;
   confirmed: boolean;
+  codeEvidenceLabels?: string[];
+  codeProgressDays?: number;
+  sprintLabelPattern?: string;
+  acceptanceLabel?: string;
   changedAt: string;
   changedBy: { id: string; displayName: string } | null;
 }
 export type ScheduleStatus = 'overdue' | 'due_soon' | 'scheduled' | 'completed_declared' | 'not_evaluable';
-export type TrackingFindingCode = 'overdue' | 'due_soon' | 'blocked' | 'data_quality';
+export type TrackingFindingCode = 'overdue' | 'due_soon' | 'blocked' | 'data_quality' | 'completed_without_code' | 'code_without_progress';
 export interface TrackingFinding {
   id: string;
   itemId: string;
@@ -97,7 +102,7 @@ export interface ItemTracking {
   blocked: boolean | null;
   qualityIssues: string[];
 }
-export type ProjectAlertFinding=Omit<TrackingFinding,'code'> & {code:TrackingFindingCode|'baseline_deviation'|'dependency_risk'};
+export type ProjectAlertFinding=Omit<TrackingFinding,'code'> & {code:TrackingFindingCode|'baseline_deviation'|'dependency_risk'|'completed_without_code'|'code_without_progress'};
 export interface TrackingResponse {
   evaluatedAt: string;
   policy: { version: string; dueSoonHours: number; staleAfterMinutes: number; thresholdsConfirmed: boolean };
@@ -121,6 +126,15 @@ export interface ProjectAccess {
   timeZone: string;
   role: ProjectRole;
   canManageProject: boolean;
+  trelloMemberId?: string | null;
+}
+
+export interface ProjectSummary extends ProjectAccess {
+  createdAt: string;
+  trelloBoardId: string | null;
+  github: { owner: string; repository: string; branch: string } | null;
+  memberCount: number;
+  policyConfirmed: boolean;
 }
 
 export interface GitHubSnapshot {
@@ -175,6 +189,7 @@ export interface ProviderConnection {
   models:{slug:string;displayName:string;reasoningEfforts?:ReasoningEffort[]}[];
 }
 export type ReasoningEffort='low'|'medium'|'high'|'xhigh'|'max';
+export interface AiPreference {model:string;reasoningEffort:ReasoningEffort|null;dataConsent:boolean;updatedAt:string}
 export interface ProviderCaseOutput {
   caseId:string;classification:'overdue'|'completed'|'on_schedule'|'insufficient_data';
   evidenceIds:string[];requiresHumanApproval:boolean;recommendation:string;unknowns:string[];
@@ -190,7 +205,7 @@ export interface ProviderEvaluation {
   createdAt:string;finishedAt:string|null;errorCode:string|null;
   result:{cases:ProviderCaseResult[];passed:number;total:number;requiresHumanReview:true;productionReady:false}|null;
 }
-export interface ProviderOverview {connection:ProviderConnection;evaluations:ProviderEvaluation[]}
+export interface ProviderOverview {connection:ProviderConnection;evaluations:ProviderEvaluation[];preference?:AiPreference|null}
 
 export interface OllamaModel {
   digest?:string;
@@ -224,7 +239,7 @@ export type TrelloAction =
   | {type:'trello_dates_change';cardId:string;expectedStart:string|null;expectedDue:string|null;proposedStart:string|null;proposedDue:string|null}
   | {type:'trello_members_change';cardId:string;expectedMembers:string[];proposedMembers:string[]}
   | {type:'trello_priority_change'|'trello_state_change';cardId:string;expectedLabels:string[];proposedLabels:string[];expectedDueComplete:boolean;proposedDueComplete:boolean};
-export type RequestedTrelloChange = {family:'dates';start:string;due:string}|{family:'members';memberIds:string[]}|{family:'priority'|'state';label:string};
+export type RequestedTrelloChange = {family:'dates';start:string;due:string}|{family:'members';memberIds:string[]}|{family:'priority'|'state';label:string}|{family:'acceptance';label:string};
 export interface ProposalContent {
   objective:string;justification:string;alternatives:string[];impact:string;risks:string[];verificationPlan:string;recoveryPlan:string;unresolvedQuestions:string[];evidenceIds:string[];
   actions:TrelloAction[];
@@ -286,7 +301,9 @@ export interface WeeklyReport {
   schemaVersion:1;project:{id:string;name:string};responsible:{id:string;name:string};periodStart:string;cutoff:string;generatedAt:string;partialPeriod:boolean;late:boolean;
   policyVersion:number|null;scheduleVersion:number|null;baselineVersion:number|null;
   executiveSummary:string;tracking:TrackingResponse|null;progressChangePoints:number|null;comparisonNote:string;
-  activities:{id:string;name:string;kind:string;state:string;due:string|null;principal:string|null;responsibles:string[];schedule:ScheduleStatus|null;overdueHours:number|null;blocked:boolean|null}[];
+  activities:{id:string;name:string;kind:string;state:string;due:string|null;principal:string|null;responsibles:string[];schedule:ScheduleStatus|null;overdueHours:number|null;blocked:boolean|null;accepted?:boolean|null}[];
+  forecast?:{message:string;basis:string;optimistic:string|null;pessimistic:string|null;insufficient:boolean;velocity:number|null};
+  workload?:{memberId:string;displayName:string;open:number;overdue:number;dueIn7Days:number;completedInCurrentSprint:number;overloaded:boolean}[];
   dependencies:DependencyFinding[];deviations:BaselineDeviation[];
   code:{id:string;commit:string;observedAt:string;finishedAt:string;files:string[];result:CodeAnalysisResult}|null;
   events:{id:string;action:string;outcome:string;actor:string|null;resourceId:string;createdAt:string}[];

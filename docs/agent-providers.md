@@ -12,6 +12,10 @@ ChatGPT requiere una conexión disponible de la cuenta autorizada. Ollama requie
 
 El panel de integraciones permite evaluar seis casos sintéticos con cada proveedor. La evaluación no aprueba propuestas ni habilita escrituras. Las modificaciones en Trello y las publicaciones en GitHub conservan sus decisiones y confirmaciones separadas.
 
+## Modelo del proyecto
+
+En **Configuración → Integraciones IA → Modelo del proyecto**, el gestor elige proveedor, modelo y razonamiento una vez. El asistente, las sugerencias de alertas, las propuestas, la aceptación de entregables y la revisión de código lo usan automáticamente; cada pantalla permite **Usar otro en esta acción**. La autorización guardada cubre el envío de datos de seguimiento (tarjetas, alertas, informes y propuestas); el envío de código fuente se sigue autorizando en cada revisión. Las programaciones y la cobertura del repositorio conservan su propio modelo guardado. El servidor no cambia de proveedor: cada solicitud registra el modelo con que se creó.
+
 ## Persistencia y controles
 
 - Los identificadores históricos sin prefijo conservan su significado ChatGPT. Los modelos locales se guardan como `ollama:<nombre>` en trabajos, mensajes, análisis y configuraciones. Así, un reinicio o una nueva selección no redirige los trabajos anteriores.

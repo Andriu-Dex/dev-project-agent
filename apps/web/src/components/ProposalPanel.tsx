@@ -328,6 +328,14 @@ export function ProposalPanel({
     ['draft', 'pending_review', 'in_review', 'pending_policy_check', 'in_policy_check'].includes(p.state)
   ).length;
   const authorizedCount = allProposals.filter(p => ['authorized', 'executed', 'executing'].includes(p.state)).length;
+  const awaitingExecutionCount = allProposals.filter(p => p.state === 'authorized').length;
+  const nextStep = pendingHumanApprovalCount > 0
+    ? { text: `${pendingHumanApprovalCount === 1 ? 'Una propuesta espera' : `${pendingHumanApprovalCount} propuestas esperan`} tu decisión. Pulsa «Examinar», revisa los dictámenes de los agentes y aprueba, rechaza o pide cambios.`, filter: 'pending_approval' }
+    : awaitingExecutionCount > 0
+      ? { text: `${awaitingExecutionCount === 1 ? 'Una propuesta aprobada' : `${awaitingExecutionCount} propuestas aprobadas`} todavía no se ejecuta. Ábrela y confirma la ejecución para aplicar el cambio en Trello.`, filter: 'all' }
+      : inReviewCount > 0
+        ? { text: 'Los agentes están revisando las propuestas en segundo plano. Cuando terminen aparecerán en «Esperando gestor».', filter: 'in_process' }
+        : null;
 
   // Filtered proposals
   const visibleProposals = allProposals.filter(proposal => {
@@ -373,15 +381,10 @@ export function ProposalPanel({
       {/* Top Banner / Hero Context */}
       <section className="proposals-hero-banner">
         <div className="proposals-hero-main">
-          <div className="proposals-live-badge">
-            <span className="live-pulse-dot" />
-            <span>ORQUESTACIÓN SECUENCIAL · 3 AGENTES IA</span>
-          </div>
-          <h2 className="proposals-hero-title">Centro de Propuestas y Decisiones de Cambio</h2>
+          <h2 className="proposals-hero-title">Cambios propuestos para Trello</h2>
           <p className="proposals-hero-subtitle">
-            Los agentes <strong>Ejecutor</strong>, <strong>Revisor</strong> y <strong>Aprobador</strong> colaboran en
-            secuencia para formular y verificar cada ajuste sobre Trello. Toda modificación real requiere autorización
-            humana obligatoria.
+            El <strong>Ejecutor</strong> redacta el cambio, el <strong>Revisor</strong> lo comprueba y el{' '}
+            <strong>Aprobador</strong> verifica las reglas. Después decides tú; Trello solo cambia cuando confirmas la ejecución.
           </p>
         </div>
 
@@ -432,6 +435,12 @@ export function ProposalPanel({
       )}
 
       {/* KPI Cards Row */}
+      {nextStep && (
+        <div className="next-step-banner" role="status">
+          <span><strong>Siguiente paso:</strong> {nextStep.text}</span>
+          {nextStep.filter !== 'all' && <button type="button" className="secondary-button" onClick={() => setStatusFilter(nextStep.filter)}>Mostrar</button>}
+        </div>
+      )}
       <div className="proposals-kpi-grid">
         <div className="proposals-kpi-card">
           <div className="kpi-icon-box total">

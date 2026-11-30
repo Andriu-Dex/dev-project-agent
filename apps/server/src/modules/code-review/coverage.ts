@@ -11,6 +11,7 @@ import {fingerprint} from '../proposals/contracts.js';
 import {supportedEfforts} from '../../providers/chatgpt/validation.js';
 import {CodeError,analysisInstructions,codeAnalysisSchema,deterministicAnalysis,modelSource,parseAnalysis} from './evidence.js';
 import {coverageDefaults,validateCoverageSettings,exclusionReason,splitCoverageContent,localDependencies,coveragePriority} from './coverage-policy.js';
+import {attachHeartbeat} from '../operations/heartbeats.js';
 
 interface ProjectRow {
   project_id:string; revision:number; head:string; tree_sha:string; connection:GitHubConnection; observed_at:Date;
@@ -213,7 +214,7 @@ export class CoverageService {
 }
 export function startCoverageWorker(service:CoverageService,onError:()=>void) {
   let stopped=false,pending:Promise<unknown>|null=null;
-  const tick=()=>{if(stopped||pending)return;pending=service.tick().catch(onError).finally(()=>{pending=null;});};
+  const tick=()=>{if(stopped||pending)return;pending=attachHeartbeat(service.database,'coverage',()=>service.tick(),onError).finally(()=>{pending=null;});};
   const timer=setInterval(tick,10_000);tick();
   return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};
 }

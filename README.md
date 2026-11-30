@@ -8,6 +8,8 @@ Version 1.1 adds institutional reports with charts and frozen printable content,
 
 ## Delivered scope
 
+The [conversational assistant extension](docs/conversational-assistant.md) adds bounded two-sided memory, grounded activity questions, explicit clarification and durable, separately confirmed source/alert/report sequences. Apply migrations before starting the updated service. This extension does not authorize external changes or declare a new release version.
+
 - Eight responsive dashboard sections, modern blue/neutral styling, light/dark themes, manager/viewer permissions and PostgreSQL-backed sessions.
 - Read-only Trello/GitHub synchronization, immutable observations, configurable tracking rules, baselines, dependencies, delays and persistent alerts.
 - Sequential Executor, Reviewer and Approver for bounded, versioned proposals. The manager decides on exact content; external execution requires separate confirmation and fresh checks. Demonstrations remain non-executable.

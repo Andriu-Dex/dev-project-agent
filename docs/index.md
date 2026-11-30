@@ -4,6 +4,7 @@ Este índice separa las guías de la versión actual, sus evidencias académicas
 
 ## Versión 1.1
 
+- [Ampliación del asistente: contexto, evidencias y secuencias](conversational-assistant.md).
 - [Especificación 1.1 y criterios de aceptación](version-1.1-specification.md).
 - [Uso y actualización 1.1](version-1.1-guide.md) y [comprobaciones y límites de aceptación](validation/version-1.1-validation.md).
 
@@ -13,6 +14,7 @@ Este índice separa las guías de la versión actual, sus evidencias académicas
 - [Propuestas, revisión y decisiones](agent-workflow.md).
 - [Revisión y correcciones de código](code-review.md) y [cobertura progresiva](repository-coverage.md).
 - [Supervisión y línea base](supervision.md), [reglas de seguimiento](tracking-rules.md) y [operaciones programadas](project-operations.md).
+- [Vinculación de código con actividades](code-task-links.md) y [uso en red local o con HTTPS](network-deployment.md).
 - [Reportes semanales](weekly-reports.md), [notificaciones](notifications.md) y [respaldo/recuperación](backup-and-recovery.md).
 - [Autenticación](authentication.md), [proveedores](agent-providers.md) y [renovación ChatGPT](renewable-access.md).
 - [Lectura de Trello](trello-integration.md), [ejecución Trello](trello-execution.md) y [publicación GitHub](github-publication.md).
@@ -33,6 +35,7 @@ La guía operativa reúne las pantallas y recorridos que antes estaban repartido
 - [Cierre, aceptación del reporte y EX-01](validation/validation-closeout.md).
 - [Verificación de versión y límites](validation/release-validation.md).
 - [Recorrido de demostración funcional](client-demonstration-guide.md).
+- [Lista de aceptación pendiente (asistente, sugerencias, correo diario, REP-05)](validation/next-acceptance-checklist.md).
 
 El resultado conservado es **38 comprobaciones superadas y una excepción histórica documentada**. La limpieza no modifica evidencias, decisiones o resultados ni implica aceptación del profesor.
 

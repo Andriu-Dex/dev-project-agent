@@ -6,12 +6,13 @@ import type {TrelloDatabase} from '../../integrations/trello/service.js';
 import type {AuthUser} from '../auth/repository.js';
 import {assertManager} from '../supervision/access.js';
 import {reportText} from '../reports/service.js';
-import {defaultSettings,deliveryTime,renderNotification,validateSettings,type NotificationSettings} from './settings.js';
+import {defaultSettings,deliveryTime,minutes,renderNotification,validateSettings,type NotificationSettings} from './settings.js';
 import {MailError,mailFailure,type MailTransport} from './smtp.js';
+import {attachHeartbeat} from '../operations/heartbeats.js';
 
 interface Configuration {project_id:string;version:number;settings:NotificationSettings;changed_by:string;auth_version:number;changed_at:Date}
 interface Delivery {id:string;project_id:string;configuration_version:number;recipient:string;kind:string;event_ids:string[];attempt_count:number;next_attempt:Date}
-const names:Record<string,string>={overdue:'Actividad vencida',blocked:'Bloqueo informado',due_soon:'Próximo vencimiento',baseline_deviation:'Desviación de planificación',dependency_risk:'Riesgo de dependencia'};
+const names:Record<string,string>={overdue:'Actividad vencida',blocked:'Bloqueo informado',due_soon:'Próximo vencimiento',baseline_deviation:'Desviación de planificación',dependency_risk:'Riesgo de dependencia',completed_without_code:'Completada sin evidencia de código',code_without_progress:'Código sin avance declarado'};
 export class NotificationService {
   constructor(readonly database:TrelloDatabase,readonly transport:MailTransport|null,readonly smtpStatus:string,readonly baseUrl='http://127.0.0.1:5174',private sensitiveValues:string[]=[]){}
   private protect(value:string){for(const secret of this.sensitiveValues)if(secret.length>=8)value=value.split(secret).join('[dato protegido]');return reportText(value);}
@@ -30,7 +31,7 @@ export class NotificationService {
     validateSettings(settings);
     const source=(await this.database.query<{data:TrelloSnapshot}>('SELECT data FROM trello_snapshots WHERE project_id=$1 ORDER BY imported_at DESC,id DESC LIMIT 1',[projectId])).rows[0]?.data??null;
     const alerts=(await this.database.query<{item_id:string|null;code:string;payload:{finding:{itemName:string}}}>("SELECT item_id,code,payload FROM project_alerts WHERE project_id=$1 AND status<>'resolved' AND code=ANY($2::text[]) ORDER BY last_seen DESC LIMIT 30",[projectId,settings.events])).rows;
-    return {preview:[...alerts.map(alert=>({itemName:this.protect(alert.payload.finding.itemName),event:alert.code,recipients:recipients(settings,source,alert.item_id,alert.code)})),...settings.events.filter(kind=>['report_ready','source_failure'].includes(kind)).map(kind=>({itemName:'Aviso general sin actividad',event:kind,recipients:recipients(settings,source,null,kind)}))],note:'Vista previa con las últimas lecturas guardadas; la entrega vuelve a comprobar destinatarios. No se enviaron correos.'};
+    return {preview:[...alerts.map(alert=>({itemName:this.protect(alert.payload.finding.itemName),event:alert.code,recipients:recipients(settings,source,alert.item_id,alert.code)})),...settings.events.filter(kind=>['report_ready','source_failure','daily_status'].includes(kind)).map(kind=>({itemName:'Aviso general sin actividad',event:kind,recipients:recipients(settings,source,null,kind)}))],note:'Vista previa con las últimas lecturas guardadas; la entrega vuelve a comprobar destinatarios. No se enviaron correos.'};
   }
   async configure(projectId:string,actor:AuthUser,expectedVersion:number,settings:NotificationSettings,includeExisting=false){
     validateSettings(settings);if(settings.enabled&&!this.transport)throw new MailError(this.smtpStatus);
@@ -63,7 +64,29 @@ export class NotificationService {
   private async addEvent(db:Pick<pg.PoolClient,'query'>,config:Configuration,key:string,kind:string,source:string,summary:string,at:Date){
     await db.query('INSERT INTO notification_events(project_id,event_key,kind,source_id,summary,occurred_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',[config.project_id,key,kind,source,this.protect(summary),at]);
   }
+  // One status per Ecuador calendar day, computed at the digest time so silence never has to mean "all clear".
+  private async dailyStatus(db:Pick<pg.PoolClient,'query'>,config:Configuration,now:Date){
+    if(!config.settings.events.includes('daily_status')||config.settings.mode!=='digest')return;
+    const local=new Date(now.getTime()-5*3600000),key='status:'+local.toISOString().slice(0,10);
+    if(local.getUTCHours()*60+local.getUTCMinutes()<minutes(config.settings.digestTime))return;
+    const exists=async(eventKey:string)=>!!(await db.query('SELECT 1 FROM notification_events WHERE project_id=$1 AND event_key=$2',[config.project_id,eventKey])).rowCount;
+    if(await exists(key))return;
+    const job=(await db.query<{id:string;status:string;finished_at:Date}>('SELECT id,status,finished_at FROM supervision_jobs WHERE project_id=$1 AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1',[config.project_id])).rows[0];
+    const run=job?(await db.query<{status:string;freshness:string|null}>("SELECT status,result->'tracking'->'source'->>'freshness' AS freshness FROM supervision_runs WHERE project_id=$1 AND job_id=$2",[config.project_id,job.id])).rows[0]:undefined;
+    const reason=!job||now.getTime()-job.finished_at.getTime()>24*3600000?'no hubo una supervisión terminada en las últimas 24 horas':
+      job.status!=='succeeded'?(job.status==='partial'?'la última actualización de fuentes terminó de forma parcial':'falló la última actualización de fuentes'):
+      run?.status!=='complete'||run.freshness!=='recent'?'la lectura de Trello no está vigente':null;
+    // A failed update already announced by its own source-failure event is not repeated as a separate status.
+    if(reason&&job&&job.status!=='succeeded'&&config.settings.events.includes('source_failure')&&await exists('source:'+job.id))return;
+    const counts=(await db.query<{open:number;followed:number}>("SELECT count(*) FILTER (WHERE status='open')::int AS open,count(*) FILTER (WHERE status='acknowledged')::int AS followed FROM project_alerts WHERE project_id=$1",[config.project_id])).rows[0]!;
+    const checked=job?`La última supervisión terminó el ${job.finished_at.toLocaleString('es-EC',{timeZone:'America/Guayaquil'})} con lectura vigente de Trello.`:'';
+    const summary=reason?`No se pudo verificar el estado del proyecto: ${reason}. Revisa Operación; se conserva la última lectura disponible.`:
+      counts.open?`Estado diario: requiere atención. Hay ${counts.open} ${counts.open===1?'alerta abierta':'alertas abiertas'}${counts.followed?` y ${counts.followed} en seguimiento`:''}. ${checked}`:
+      `Estado diario: ${counts.followed?`sin alertas nuevas; ${counts.followed} en seguimiento`:'sin alertas activas'}. ${checked} La supervisión no detectó alertas abiertas; los estados de Trello son declaraciones del equipo, no una verificación de entrega.`;
+    await this.addEvent(db,config,key,'daily_status',config.project_id,summary,now);
+  }
   private async collect(db:Pick<pg.PoolClient,'query'>,config:Configuration,now:Date){
+    await this.dailyStatus(db,config,now);
     const alerts=(await db.query<{id:string;alert_id:string;code:string;payload:{finding:{itemName:string;message:string}};last_seen:Date;created_at:Date}>(`SELECT e.id,e.alert_id,e.created_at,a.code,a.payload,a.last_seen FROM alert_events e JOIN project_alerts a ON a.id=e.alert_id WHERE e.project_id=$1 AND e.created_at>=$2 AND NOT EXISTS(SELECT 1 FROM notification_events n WHERE n.project_id=e.project_id AND n.event_key='alert:'||e.id::text) AND e.action IN ('opened','reopened') AND a.status<>'resolved' AND a.code=ANY($3::text[]) ORDER BY e.created_at LIMIT 200`,[config.project_id,config.changed_at,config.settings.events])).rows;
     for(const alert of alerts)await this.addEvent(db,config,'alert:'+alert.id,alert.code,alert.alert_id,`${names[alert.code]}: ${alert.payload.finding.itemName}. ${alert.payload.finding.message} Evidencia: ${alert.last_seen.toISOString()}.`,alert.created_at);
     if(config.settings.events.includes('report_ready')){
@@ -80,15 +103,17 @@ export class NotificationService {
     }
     const snapshot=(await db.query<{data:TrelloSnapshot}>('SELECT data FROM trello_snapshots WHERE project_id=$1 ORDER BY imported_at DESC,id DESC LIMIT 1',[config.project_id])).rows[0]?.data??null;
     const events=(await db.query<{id:string;item_id:string|null;source_id:string;kind:string}>(`SELECT e.id,e.source_id,e.kind,a.item_id FROM notification_events e LEFT JOIN project_alerts a ON a.project_id=e.project_id AND a.id::text=e.source_id WHERE e.project_id=$1 AND e.created_at>=$2 ORDER BY e.occurred_at DESC LIMIT 500`,[config.project_id,config.changed_at])).rows;
-    const groups=new Map<string,string[]>();
+    const groups=new Map<string,string[]>(),statusIds=new Set(events.filter(event=>event.kind==='daily_status').map(event=>event.id));
     for(const event of events)for(const recipient of recipients(config.settings,snapshot,event.item_id,event.kind)){
       const previous=await db.query('SELECT id FROM notification_deliveries WHERE project_id=$1 AND lower(recipient)=$2 AND $3::uuid=ANY(event_ids)',[config.project_id,recipient,event.id]);
       if(!previous.rowCount)groups.set(recipient,[...(groups.get(recipient)??[]),event.id]);
     }
     for(const [recipient,ids] of groups){
       const queued=(await db.query<{id:string}>("SELECT id FROM notification_deliveries WHERE project_id=$1 AND configuration_version=$2 AND lower(recipient)=$3 AND kind='notification' AND status='queued' AND cardinality(event_ids)+$4<=500 ORDER BY created_at LIMIT 1",[config.project_id,config.version,recipient,ids.length])).rows[0];
-      if(queued)await db.query('UPDATE notification_deliveries SET event_ids=event_ids||$2::uuid[] WHERE id=$1',[queued.id,ids]);
-      else await db.query("INSERT INTO notification_deliveries(project_id,configuration_version,request_key,recipient,kind,event_ids,status,next_attempt) VALUES($1,$2,$3,$4,'notification',$5,'queued',$6)",[config.project_id,config.version,randomUUID(),recipient,ids,deliveryTime(config.settings,now)]);
+      // The status is created at the digest time, so it must not wait for the next day's digest window.
+      const due=ids.some(id=>statusIds.has(id))?now:deliveryTime(config.settings,now);
+      if(queued)await db.query('UPDATE notification_deliveries SET event_ids=event_ids||$2::uuid[],next_attempt=LEAST(next_attempt,$3) WHERE id=$1',[queued.id,ids,due]);
+      else await db.query("INSERT INTO notification_deliveries(project_id,configuration_version,request_key,recipient,kind,event_ids,status,next_attempt) VALUES($1,$2,$3,$4,'notification',$5,'queued',$6)",[config.project_id,config.version,randomUUID(),recipient,ids,due]);
     }
   }
 
@@ -120,7 +145,7 @@ export class NotificationService {
         // Commit sending intent before SMTP. A crash must never trigger an automatic duplicate.
         await db.query("UPDATE notification_deliveries SET status='sending',attempt_count=attempt_count+1,next_attempt=$2 WHERE id=$1",[delivery.id,now]);
         try{
-          await this.transport.send({to:delivery.recipient,...renderNotification(this.protect(project.name),active,this.baseUrl,delivery.kind==='test',delivery.kind==='test'?'overview':events.every(event=>event.kind==='report_ready')?'reports':events.every(event=>event.kind==='source_failure')?'operations':events.every(event=>!!names[event.kind])?'alerts':'overview'),messageId:`<${delivery.id}@dev-project-agent.local>`});
+          await this.transport.send({to:delivery.recipient,...renderNotification(this.protect(project.name),active,this.baseUrl,delivery.kind==='test',delivery.kind==='test'?'overview':events.every(event=>event.kind==='report_ready')?'reports':events.every(event=>event.kind==='source_failure')?'operations':events.every(event=>!!names[event.kind])?'alerts':'overview',events.every(event=>event.kind==='daily_status')),messageId:`<${delivery.id}@dev-project-agent.local>`});
           await db.query("UPDATE notification_deliveries SET status='accepted',error_code=NULL,finished_at=clock_timestamp() WHERE id=$1",[delivery.id]);await this.audit(db,config.project_id,null,'notifications.accepted',delivery.id);
         }catch(error){const code=mailFailure(error),retry=['SMTP_TEMPORARY_FAILURE','SMTP_CONNECTION_FAILED'].includes(code)&&delivery.attempt_count<2;
           await db.query("UPDATE notification_deliveries SET status=$2,error_code=$3,next_attempt=$4,finished_at=clock_timestamp() WHERE id=$1",[delivery.id,retry?'queued':code==='SMTP_RESULT_UNCERTAIN'?'uncertain':'failed',code,new Date(now.getTime()+5*60000)]);
@@ -130,4 +155,4 @@ export class NotificationService {
     }
   }
 }
-export function startNotificationWorker(service:NotificationService,onError:()=>void){let pending:Promise<void>|null=null,stopped=false;const tick=()=>{if(stopped||pending)return;pending=service.tick().catch(onError).finally(()=>{pending=null;});};const timer=setInterval(tick,15000);tick();return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};}
+export function startNotificationWorker(service:NotificationService,onError:()=>void){let pending:Promise<void>|null=null,stopped=false;const tick=()=>{if(stopped||pending)return;pending=attachHeartbeat(service.database,'notifications',()=>service.tick(),onError).finally(()=>{pending=null;});};const timer=setInterval(tick,15000);tick();return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};}

@@ -39,7 +39,9 @@ describe.skipIf(process.env.RUN_OPERATIONS_DB_TESTS!=='true')('PostgreSQL schedu
   });
   afterAll(async()=>{await code?.close();await client?.query('ROLLBACK');client?.release();await pool?.end();});
   it('starts disabled, serializes configuration versions and rejects unconsented AI',async()=>{
-    expect((await service.overview(projectId)).configuration).toEqual(initialOperations);
+    const overview=await service.overview(projectId);
+    expect(overview.configuration).toEqual(initialOperations);
+    expect(overview.heartbeats.map(item=>item.worker)).toEqual(['operations','notifications','assistant','coverage']);
     await expect(service.configure(projectId,actor,{...initialOperations,expectedVersion:0,codeWithAi:true})).rejects.toMatchObject({code:'INVALID_REQUEST'});
     const {version:ignored,...values}=initialOperations;const saved=await service.configure(projectId,actor,{...values,enabled:true,expectedVersion:0});expect(saved.configuration.version).toBe(1);
     await expect(service.configure(projectId,actor,{...values,enabled:true,expectedVersion:0})).rejects.toMatchObject({code:'CONFLICT'});

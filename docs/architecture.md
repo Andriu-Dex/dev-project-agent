@@ -13,7 +13,7 @@ La versión local 1.1.0 es un monolito modular: React/TypeScript en el navegador
 | Supervisión | Snapshots, configuración versionada, línea base, indicadores deterministas, alertas e historial. |
 | Propuestas | Ejecutor, Revisor y Aprobador secuenciales; versiones selladas, decisiones humanas y ejecución separada. |
 | Código | Análisis acotado, correcciones, publicación controlada y cobertura progresiva por fragmentos. |
-| Programación | Workers de fuentes, revisión, reportes, notificaciones, cobertura y renovación; coordinación persistida en PostgreSQL. |
+| Programación | Workers de fuentes, revisión, reportes, notificaciones, cobertura y renovación; coordinación persistida en PostgreSQL. Los workers de operaciones, notificaciones, asistente y cobertura registran latidos en `service_heartbeats`. |
 | Proveedores | ChatGPT como principal validado y Ollama opcional, elegidos explícitamente por trabajo; sin fallback automático. |
 | Persistencia | Migraciones, claves compuestas por proyecto, restricciones, auditoría y permisos específicos para el rol de aplicación. |
 
@@ -38,6 +38,8 @@ El navegador puede cerrarse, pero equipo, PostgreSQL y servicio deben seguir act
 La cobertura progresiva conserva inventario por commit, límites, estados, exclusiones, contexto local y resultados históricos; los reportes usan cortes anteriores a su fecha. No acredita compilación Java, recorrido de pantallas ni validación completa de UTAPED. El alcance validado es un proyecto; no se ofrece aislamiento SaaS entre organizaciones.
 
 ## Referencias
+
+La [ampliación conversacional](conversational-assistant.md) conserva contexto acotado por usuario/proyecto, compone consultas desde fuentes guardadas y coordina únicamente secuencias locales permitidas. `AssistantWorkflows` persiste pasos/claves/referencias y consulta los trabajos existentes; no los reemplaza ni ejecuta comandos. El worker revalida autoridad por paso y bloquea la continuación tras fallos o resultados parciales.
 
 [Modelo de datos](data-model.md), [API](api-design.md), [guía operativa](first-release-guide.md), [cobertura](repository-coverage.md), [proveedores](agent-providers.md), [respaldo](backup-and-recovery.md). El [diseño inicial](archive/planning/architecture.md) y las [herramientas previstas](archive/planning/technical-design.md) se conservan como antecedentes.
 

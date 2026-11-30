@@ -9,6 +9,7 @@ import { latestBaseline } from './baseline.js';
 import { analyzeSources } from './analyze.js';
 import { assertManager, SupervisionError } from './access.js';
 import { claimJob, expireExhaustedJobs, finishJob, heartbeat, jobEvent, type ClaimedJob } from './jobs.js';
+import { attachHeartbeat } from '../operations/heartbeats.js';
 export interface SupervisionOptions { database:TrelloDatabase; trelloCredentials:TrelloCredentials|null; githubToken:string|null; fetcher?:typeof fetch }
 const safeCode=(error:unknown)=>error instanceof GitHubError||error instanceof TrelloError||error instanceof SupervisionError?error.code:'STORAGE_UNAVAILABLE';
 
@@ -63,7 +64,7 @@ export async function processNextJob(options:SupervisionOptions) {
 }
 export function startSupervisionWorker(options:SupervisionOptions,onError:()=>void) {
   let stopped=false;let pending:Promise<void>|null=null;
-  function tick(){if(stopped||pending)return;pending=processNextJob(options).then(()=>{}).catch(onError).finally(()=>{pending=null;});}
+  function tick(){if(stopped||pending)return;pending=attachHeartbeat(options.database,'operations',()=>processNextJob(options).then(()=>{}),onError).finally(()=>{pending=null;});}
   const timer=setInterval(tick,2000);tick();
   return {close:async()=>{stopped=true;clearInterval(timer);await pending;}};
 }

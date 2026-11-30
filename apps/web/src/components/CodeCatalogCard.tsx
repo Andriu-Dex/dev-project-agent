@@ -4,9 +4,8 @@ import type {
   ProviderOverview,
   ReasoningEffort,
 } from '@dev-project-agent/contracts';
-import { AgentModelSelect } from './AgentModelSelect';
+import { ModelSettings } from './ModelSettings';
 import { providerDestination } from './agentProviders';
-import { ReasoningSelect } from './ReasoningSelect';
 import { Icon } from './Workspace';
 import type { Dispatch, SetStateAction } from 'react';
 import { read } from './codeReviewShared';
@@ -251,27 +250,7 @@ export function CodeCatalogCard({
                 ) : (
                   <>
                     <div className="editor-model-row" style={{ marginTop: '10px' }}>
-                      <AgentModelSelect
-                        id="code-model"
-                        models={provider?.connection.models ?? []}
-                        value={model}
-                        onChange={val => {
-                          setModel(val);
-                          setEffort('');
-                          setConsent(false);
-                        }}
-                        disabled={busy || running || !connected}
-                      />
-                      <ReasoningSelect
-                        id="code-effort"
-                        model={selectedModel}
-                        value={effort}
-                        onChange={val => {
-                          setEffort(val);
-                          setConsent(false);
-                        }}
-                        disabled={busy || running || !connected}
-                      />
+                      <ModelSettings id="code-model" providers={provider} model={model} effort={effort} onModel={value => { setModel(value); setConsent(false); }} onEffort={value => { setEffort(value); setConsent(false); }} disabled={busy || running || !connected} />
                     </div>
 
                     <label className="editor-consent-box" style={{ marginTop: '12px' }}>

@@ -11,6 +11,8 @@ import {OllamaService,OllamaError} from './ollama/service.js';
 export const localModel=(model:string)=>model.startsWith('ollama:')?model.slice(7):null;
 export interface AgentGenerateOptions {
   schema?: Record<string, unknown> | undefined;
+  /** Enforce the schema as a strict structured output on ChatGPT; it must list every property as required. */
+  strictSchema?: boolean;
   signal?: AbortSignal | undefined;
 }
 export interface AgentProvider {
@@ -48,7 +50,7 @@ export class AgentProviders implements AgentProvider {
   }
   async generate(binding:ConnectionBinding,actor:AuthUser,model:string,effort:ReasoningEffort|null,instructions:string,input:string,options?:AgentGenerateOptions) {
     const name=localModel(model);
-    if(name===null)return this.chatgpt.generate(binding,actor,model,effort,instructions,input);
+    if(name===null)return this.chatgpt.generate(binding,actor,model,effort,instructions,input,options?.strictSchema?options.schema:undefined);
     await assertManager(this.ollama.options.database,binding.projectId,actor);
     if(effort)throw new ProviderValidationError('UNSUPPORTED_EFFORT');
     const inputBytes=Buffer.byteLength(instructions+input,'utf8');

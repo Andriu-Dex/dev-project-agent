@@ -1,3 +1,4 @@
+import {AssistantWorkflows,startAssistantWorker} from './modules/assistant/workflows.js';
 import {CoverageService,startCoverageWorker} from './modules/code-review/coverage.js';
 import {AgentProviders} from './providers/agents.js';
 import {NotificationService,startNotificationWorker} from './modules/notifications/service.js';
@@ -20,6 +21,7 @@ import { ProposalService } from './modules/proposals/service.js';
 import {credentialKey} from './providers/chatgpt/vault.js';
 import {ReportService,startReportWorker} from './modules/reports/service.js';
 import {OperationService,startOperationWorker} from './modules/operations/service.js';
+import {AlertSuggestions} from './modules/operations/suggestions.js';
 import {PublicationService} from './modules/code-review/publication.js';
 import {publicationConfiguration} from './integrations/github/publication-client.js';
 
@@ -41,6 +43,7 @@ const chatgpt=new ChatGPTService({database:pool,callbackOrigin:`http://127.0.0.1
 const ollama=new OllamaService({database:pool,baseUrl:process.env.OLLAMA_BASE_URL,onFailure:()=>app.log.error('Ollama operation could not persist its result.')});
 const agentProviders=new AgentProviders(chatgpt,ollama);
 const reports=new ReportService(pool);
+const assistantWorkflows=new AssistantWorkflows(pool,reports);
 const proposals=new ProposalService(pool,agentProviders,()=>app.log.error('Agent workflow could not publish its result.'));
 const writeConfig=executionConfiguration(process.env);
 const executions=new ExecutionService(pool,{enabled:writeConfig.enabled,remote:writeConfig.credentials?trelloExecutionRemote(writeConfig.credentials):null,onFailure:()=>app.log.error('Execution result could not be persisted. Reconciliation is required before any further write.')});
@@ -57,15 +60,16 @@ const notifications=new NotificationService(pool,smtp.transport,smtp.status,pars
 const app = buildApp({
   checkDatabase: async () => { await pool.query('SELECT 1'); },
   logger: true,
-  auth: { ...authConfigFromEnvironment(process.env), database: pool, assistantProvider:agentProviders, trello: { database: pool, credentials: supervision.trelloCredentials },supervision,chatgpt,ollama,proposals,executions,codeReview,reports,operations,publications,notifications,coverage },
+  auth: { ...authConfigFromEnvironment(process.env), database: pool, assistantProvider:agentProviders, assistantWorkflows, trello: { database: pool, credentials: supervision.trelloCredentials },supervision,chatgpt,ollama,proposals,executions,codeReview,reports,operations,publications,notifications,coverage,alertSuggestions:new AlertSuggestions(pool,agentProviders,proposals) },
 });
 pool.on('error', () => { app.log.error('Idle database connection failed.'); });
+let assistantWorker:ReturnType<typeof startAssistantWorker>|undefined;
 let worker:ReturnType<typeof startSupervisionWorker>|undefined;
 let reportWorker:ReturnType<typeof startReportWorker>|undefined;
 let operationWorker:ReturnType<typeof startOperationWorker>|undefined;
 let coverageWorker:ReturnType<typeof startCoverageWorker>|undefined;
 let notificationWorker:ReturnType<typeof startNotificationWorker>|undefined;
-app.addHook('onClose', async () => {await coverageWorker?.close();await notificationWorker?.close();await operationWorker?.close();await reportWorker?.close();await publications.close();await ollama.close();await chatgpt.close();await proposals.close();await executions.close();await codeReview.close();await worker?.close();await pool.end(); });
+app.addHook('onClose', async () => {await assistantWorker?.close();await coverageWorker?.close();await notificationWorker?.close();await operationWorker?.close();await reportWorker?.close();await publications.close();await ollama.close();await chatgpt.close();await proposals.close();await executions.close();await codeReview.close();await worker?.close();await pool.end(); });
 
 const webRoot = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 if (existsSync(webRoot)) {
@@ -85,6 +89,7 @@ try {
   await codeReview.initialize();
   await publications.initialize();
   await app.listen({ host: '127.0.0.1', port });
+  assistantWorker=startAssistantWorker(assistantWorkflows,()=>app.log.error('Assistant workflow could not access storage.'));
   worker=startSupervisionWorker(supervision,()=>app.log.error('Supervision worker could not access storage.'));
   reportWorker=startReportWorker(reports,()=>app.log.error('Report worker could not access storage.'));
   notificationWorker=startNotificationWorker(notifications,()=>app.log.error('Notification worker could not complete a storage operation.'));

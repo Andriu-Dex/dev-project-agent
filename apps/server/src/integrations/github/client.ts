@@ -67,7 +67,8 @@ export async function readRepository(connection: GitHubConnection, previousHead:
       if (previousHead) { const status=text(data.status); if (!['ahead','behind','diverged','identical'].includes(status)) throw new GitHubError('INVALID_SOURCE'); comparison=status==='identical' ? 'unchanged' : status as 'ahead'|'behind'|'diverged'; }
       // Compare responses contain the complete file list only on the first page, capped by GitHub at 300 files.
       const rawFiles=array(data.files ?? []);
-      if (previousHead && rawFiles.length>=300) throw new GitHubError('COMPARISON_TOO_LARGE');
+      // A capped list would look complete, so keep the reading without it and say why.
+      if (previousHead && rawFiles.length>=300) { limitations.push('La comparación con la lectura anterior supera 300 archivos; no se listan los archivos cambiados. Los commits y ramas se leen normalmente.'); break; }
       for (const value of rawFiles) {
         const row=object(value), filename=text(row.filename,1000);
         if (filename.startsWith('/') || filename.split('/').includes('..') || /[\x00-\x1f]/.test(filename)) throw new GitHubError('INVALID_SOURCE');

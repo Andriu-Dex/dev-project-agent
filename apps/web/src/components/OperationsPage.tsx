@@ -58,6 +58,14 @@ interface OperationsOverview {
     started_at: string;
     detail: unknown;
   }[];
+  heartbeats?: {
+    worker: 'operations' | 'notifications' | 'assistant' | 'coverage';
+    intervalMs: number;
+    lastSuccessAt: string | null;
+    lastErrorAt: string | null;
+    lastErrorCode: string | null;
+    stale: boolean;
+  }[];
 }
 
 const dates = (value: string | null | undefined) =>
@@ -138,6 +146,13 @@ const resources: Record<string, string> = {
   tracking_policy_version: 'Reglas de seguimiento',
   supervision_job: 'Supervisión',
   report_job: 'Reporte',
+};
+
+const workerNames: Record<string, string> = {
+  operations: 'Programación de supervisión y operaciones',
+  notifications: 'Notificaciones',
+  assistant: 'Flujos del asistente',
+  coverage: 'Cobertura del repositorio',
 };
 
 const fields: Record<string, string> = {
@@ -422,14 +437,10 @@ export function OperationsPage({
       {/* Top Hero Banner matching proposals-hero-banner */}
       <section className="proposals-hero-banner">
         <div className="proposals-hero-main">
-          <div className="proposals-live-badge">
-            <span className="live-pulse-dot" />
-            <span>OPERACIÓN Y SUPERVISIÓN · TRELLO & GITHUB</span>
-          </div>
-          <h2 className="proposals-hero-title">Operación y Supervisión Continua</h2>
+          <h2 className="proposals-hero-title">Lecturas de Trello y GitHub</h2>
           <p className="proposals-hero-subtitle">
-            Sincronización periódica de Trello y GitHub, verificación de avance contra la línea base de
-            planificación, trazabilidad de análisis y auditoría inmutable de eventos.
+            Trae el estado actual del tablero y del repositorio, lo compara con la línea base y recalcula las alertas.
+            Aquí también ves si los procesos automáticos están funcionando.
           </p>
         </div>
 
@@ -593,6 +604,32 @@ export function OperationsPage({
         </div>
       </section>
 
+      <section className="service-health-block" aria-labelledby="service-health-heading">
+        <h3 id="service-health-heading">Salud del servicio</h3>
+        <p className="muted">
+          Indica si los procesos automáticos del servidor siguen activos. No comprueba la conexión con Trello, GitHub,
+          el correo ni el proveedor de IA.
+        </p>
+        <div className="service-health-grid">
+          {(operations?.heartbeats ?? []).map(item => {
+            // An error only matters while no successful heartbeat has happened after it.
+            const failing = !!item.lastErrorAt && (!item.lastSuccessAt || item.lastErrorAt > item.lastSuccessAt);
+            return (
+              <article key={item.worker} className={'service-health-card' + (item.stale || failing ? ' is-stale' : '')}>
+                <h4>{workerNames[item.worker] ?? item.worker}</h4>
+                <p><strong>{item.stale ? 'Detenido' : failing ? 'Con errores' : item.lastSuccessAt ? 'Funcionando' : 'Sin actividad todavía'}</strong></p>
+                <p>
+                  Última comprobación correcta: {item.lastSuccessAt ? dates(item.lastSuccessAt) : 'ninguna'} (cada{' '}
+                  {Math.round(item.intervalMs / 1000)} s)
+                </p>
+                {item.stale && <p role="status">No responde desde hace más de tres intervalos. Reinicia el servidor; si persiste, revisa sus registros.</p>}
+                {failing && !item.stale && <p role="status">El último intento falló y se reintentará solo. Si se repite, revisa los registros del servidor (código {item.lastErrorCode}).</p>}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Segmented Navigation Tabs */}
       <div className="code-tabs-container">
         <div className="code-nav-tabs" role="tablist">
@@ -650,6 +687,9 @@ export function OperationsPage({
       {activeTab === 'supervision' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* Quick Sync Action Cards Grid */}
+          {project.canManageProject && (
+            <p className="next-step-banner"><span><strong>¿Cuál usar?</strong> Normalmente basta con «Actualizar todo y analizar»: lee Trello y GitHub y recalcula las alertas. Las demás sirven solo para refrescar una fuente o reevaluar sin descargar de nuevo.</span></p>
+          )}
           {project.canManageProject && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
               {(Object.keys(kindNames) as SupervisionJobKind[]).map(k => {

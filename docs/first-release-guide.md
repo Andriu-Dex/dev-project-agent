@@ -36,7 +36,7 @@ Crear usuarios con `npm run user:create`; elegir conscientemente gestor o lector
 | Propuestas | Objetivos, versiones, dictámenes y decisiones sobre Trello. |
 | Código | Cambios/correcciones acotadas y cobertura progresiva en vistas separadas. |
 | Reportes | Cortes guardados, fuentes, limitaciones y versión imprimible A4. |
-| Operación | Lecturas, análisis, ejecuciones programadas y fallos. |
+| Operación | Lecturas, análisis, ejecuciones programadas, fallos y salud de workers. |
 | Configuración | Integraciones, políticas, automatización, notificaciones, apariencia y equipo. |
 
 El lector consulta recursos autorizados, sin configurar, aprobar ni ejecutar. La sesión del panel y la conexión de ChatGPT son independientes: salir del panel no elimina por sí solo una autorización renovable válida.

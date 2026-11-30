@@ -4,6 +4,8 @@ import { TrackingPanel } from './TrackingPanel';
 import { Icon, navigate } from './Workspace';
 import { Pagination } from './Pagination';
 import { localDate } from './OverviewPage';
+import { AlertSuggestionPanel } from './AlertSuggestionPanel';
+import { CodeEvidence } from './PlanningInsights';
 
 type Assessment = {
   cause: { status: string; text: string };
@@ -116,6 +118,8 @@ const codeLabels: Record<string, string> = {
   baseline_deviation: 'Desviación de línea base',
   dependency_risk: 'Riesgo de dependencia',
   data_quality: 'Inconsistencia en datos',
+  completed_without_code: 'Completada sin evidencia de código',
+  code_without_progress: 'Código sin avance declarado',
 };
 
 const eventActionLabels: Record<string, { label: string; icon: string; className: string }> = {
@@ -695,6 +699,8 @@ export function AlertsPage({
       {detail && (() => {
         const detailAtt = getAttentionInfo(detail.payload.finding.attention);
         const detailStatus = getStatusInfo(detail.status);
+        // Date alerts use the computed suggestion panel; showing the generic alternatives too would offer two paths for the same decision.
+        const suggestionPanel = project.canManageProject && detail.status !== 'resolved' && ['overdue', 'due_soon'].includes(detail.code);
         return (
         <div
           className="alerts-drawer-backdrop"
@@ -783,14 +789,24 @@ export function AlertsPage({
                 </div>
               </section>
 
-              {/* Section 2: Alternativas para el Gestor */}
-              <section className="drawer-section-card">
-                <div className="section-card-header accent">
+              <CodeEvidence projectId={project.id} itemId={detail.item_id} />
+
+              {suggestionPanel && (
+                <AlertSuggestionPanel
+                  projectId={project.id}
+                  alertId={detail.id}
+                  sourceCardHash={detail.payload.sourceCardHash}
+                  csrfToken={csrfToken}
+                  onKeepPlan={note => prepare(detail, note, 'keep_plan')}
+                />
+              )}
+              <details className="drawer-section-card alternatives-details" open={!suggestionPanel}>
+                <summary className="section-card-header accent">
                   <Icon path="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                  <h4>Alternativas de mitigación formuladas por el Agente</h4>
-                </div>
+                  <h4>{suggestionPanel ? 'Otras alternativas (prioridad, alcance, responsables)' : 'Alternativas para resolver esta alerta'}</h4>
+                </summary>
                 <p className="section-instruction">
-                  Revisa los escenarios evaluados para mitigar este desvío. Preparar una revisión no aplica cambios sin tu autorización explícita.
+                  Elige una alternativa y pulsa su botón: se abrirá el editor de Propuestas con los datos cargados. Nada cambia en Trello hasta que apruebes y confirmes la ejecución.
                 </p>
 
                 <div className="alternatives-grid">
@@ -841,7 +857,7 @@ export function AlertsPage({
                     </div>
                   ))}
                 </div>
-              </section>
+              </details>
 
               {/* Section 3: Registro de Seguimiento Humano */}
               {project.canManageProject && detail.status !== 'resolved' && (
