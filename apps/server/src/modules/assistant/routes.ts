@@ -35,6 +35,7 @@ export interface AssistantResponse {
     workflow?: { steps: ReturnType<typeof parseWorkflow> };
 }
 const display = (value: string) => ({ data_quality:'Calidad de datos',completed:'Completado',ready:'Listo',paused:'Pausado',partial:'Parcial',in_review:'En revisión',in_policy_check:'Comprobando política',published: 'Publicado', draft: 'Borrador', queued: 'En cola', running: 'En curso', succeeded: 'Completado', failed: 'Fallido', interrupted: 'Interrumpido', pending_human_approval: 'Esperando decisión del gestor', pending_review: 'Revisión pendiente', pending_policy_check: 'Comprobación de política pendiente', authorized: 'Autorizada', executed: 'Cambio verificado', executing: 'Ejecutando', changes_requested: 'Ajustes solicitados', rejected: 'Rechazada', invalidated: 'Invalidada', overdue: 'Vencidas', due_soon: 'Próximas a vencer', blocked: 'Bloqueadas', baseline_deviation: 'Desviaciones', dependency_risk: 'Riesgos de dependencia', completed_without_code: 'Completadas sin evidencia de código', code_without_progress: 'Código sin avance declarado' } as Record<string, string>)[value] ?? value;
+const localDay = (value: string) => new Date(value).toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil', dateStyle: 'long' });
 const localDate = (value: string) => new Date(value).toLocaleString('es-EC', { timeZone: 'America/Guayaquil' });
 export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptions, requireUser: (request: FastifyRequest, reply: FastifyReply) => Promise<AuthUser | null>, repository: AuthRepository) {
     const db = options.database, params = { type: 'object', required: ['projectId'], properties: { projectId: { type: 'string', format: 'uuid' } } };
@@ -201,6 +202,8 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                 // Forecast and workload questions are answered from computed values, never by the model.
                 const asked=normalize(body.text), insightQuestion=matches.length ? null : /cuando (?:terminamos|terminaremos|acabamos|finalizamos|termina el proyecto)|pronostico/.test(asked) ? 'forecast' : /mas cargad|carga del equipo|mas carga|sobrecargad/.test(asked) ? 'workload' : null;
                 if(insightQuestion && ['summary','clarify','activity','search','navigate','explain'].includes(plan.intent)) plan={...plan,intent:'summary'};
+                // Models tend to map "why could 3.6 be late?" to the card sheet because a card is named; causes and risks need a synthesis.
+                if(plan.intent==='activity' && body.model && /\bpor ?que\b|\bpodria (?:retrasar|atrasar|demorar)|\briesgos?\b/.test(asked)) plan={...plan,intent:'explain',target:'',value:''};
                 if(!['activity','dates','priority','members','state','clarify','explain'].includes(plan.intent)) response.context={};
                 if(['activity','dates','priority','members','state'].includes(plan.intent) && !focus && !matches.length && /\b(?:su|sus|ella|esa|misma|anterior)\b|quien.*responsable/.test(normalize(body.text))) {
                     plan={...plan,intent:'clarify',value:'¿A qué actividad te refieres? Indica el nombre o identificador para establecer el tema de esta consulta.'};
@@ -226,8 +229,8 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                         response.context={pendingRequest:requestText.slice(0,2000)};
                     } else {
                         response.context={target:item.id};
-                        const code=run?(await db.query<{commits:number;last:Date|null}>("SELECT count(*)::int AS commits,max(observed_at) AS last FROM code_activity_links WHERE project_id=$1 AND run_id=$2 AND item_id=$3 AND source_kind='commit'",[project.id,run.id,item.id])).rows[0]:undefined;
-                        response.text=describeActivity(item,snapshot.data,body.text,code?{commits:code.commits,last:code.last?.toISOString()??null}:undefined);
+                        const code=run?(await db.query<{commits:number;last:Date|null;branches:string[]}>("SELECT count(*) FILTER (WHERE source_kind='commit')::int AS commits,max(observed_at) FILTER (WHERE source_kind='commit') AS last,coalesce(array_agg(DISTINCT ref) FILTER (WHERE source_kind='branch'),'{}') AS branches FROM code_activity_links WHERE project_id=$1 AND run_id=$2 AND item_id=$3",[project.id,run.id,item.id])).rows[0]:undefined;
+                        response.text=describeActivity(item,snapshot.data,body.text,code?{commits:code.commits,last:code.last?.toISOString()??null,branches:code.branches}:undefined);
                         response.evidence=[{id:snapshot.id,label:excerpt(item.name),section:'planning',observedAt:snapshot.observed_at.toISOString(),detail:`Tarjeta ${item.id}. Lectura guardada de Trello; consultar no la actualiza.`}];
                         response.suggestions=['¿Quién es responsable?','¿Cuál es su vencimiento?','Ver alertas'];
                     }
@@ -264,7 +267,7 @@ export function registerAssistantRoutes(app: FastifyInstance, options: AuthOptio
                     const insights = await planningInsights(db, project.id);
                     if (insightQuestion === 'forecast') {
                         const range = insights.forecast.project;
-                        response.text = range.insufficient ? `${range.message}.${range.message.startsWith('Sin datos') ? ' Se necesitan al menos dos sprints cerrados identificados por etiqueta; no inventaré una fecha.' : ''}` : `Estimación: entre ${localDate(range.optimistic!)} y ${localDate(range.pessimistic!)}. ${range.basis}`;
+                        response.text = range.insufficient ? `${range.message}.${range.message.startsWith('Sin datos') ? ' Se necesitan al menos dos sprints cerrados identificados por etiqueta; no inventaré una fecha.' : ''}` : `Estimación: ${localDay(range.optimistic!)===localDay(range.pessimistic!)?`alrededor del ${localDay(range.optimistic!)}`:`entre el ${localDay(range.optimistic!)} y el ${localDay(range.pessimistic!)}`}. ${range.basis}`;
                     } else {
                         const top = insights.workload.slice(0, 3);
                         response.text = top.length ? 'Integrantes con más actividades abiertas: ' + top.map(row => `${excerpt(row.displayName, 100)}: ${row.open} abiertas, ${row.overdue} vencidas${row.overloaded ? ' (carga alta, al menos el doble de la mediana)' : ''}`).join('; ') + '. La carga solo cuenta actividades abiertas en Trello; no acredita disponibilidad.' : 'No hay integrantes con actividades en la lectura disponible.';

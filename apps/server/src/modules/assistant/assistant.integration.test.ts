@@ -90,6 +90,10 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Conversational permis
         expect(response.json().evidence.map((row:any)=>row.id)).toEqual(['d'.repeat(24)]);
         expect(response.json().cards.every((card:any)=>!card.path)).toBe(true);
         expect(JSON.parse(captured).cards[0].members).toEqual(['Test member']);
+        // A real model answered this question with the card sheet; the server still routes causes to an explanation.
+        modelOutput=[{intent:'activity',target:'d'.repeat(24),value:'',date:'',start:'',section:'planning'},{answer:'Depende de actividades previas.',sourceIds:['d'.repeat(24)]}];
+        const rerouted=await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'¿Por qué podría retrasarse la 3.7?',newTopic:true,model:'synthetic',consent:true,requestKey:randomUUID()}});
+        expect(rerouted.json().text).toContain('Depende de actividades previas.');expect(rerouted.json().text).toContain('no un hecho verificado');
         modelOutput=[{intent:'explain',target:'',value:'',date:'',start:'',section:'planning'},{answer:'Sin fuentes',extra:true}];
         expect((await app.inject({remoteAddress,method:'POST',url:path(),headers,payload:{text:'Resume la semana',model:'synthetic',consent:true,requestKey:randomUUID()}})).statusCode).toBe(409);
         modelOutput={intent:'alert_ack',target:randomUUID(),value:'Ya se habló con el equipo',date:'',start:'',section:'alerts'};

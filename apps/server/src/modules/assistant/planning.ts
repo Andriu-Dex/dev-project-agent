@@ -57,7 +57,7 @@ acceptance target is an exact supplied card id when the user reports that a clie
 baseline: confirm a new planning baseline from the latest saved Trello reading (for example after the plan changed or finished). target and value empty.
 coverage: progressive whole-repository review. value is one of status, inventory, start, pause, retry.
 publication_reconcile target is a supplied GitHub publication id; it refreshes its recorded state from GitHub.
-explain: questions that need a written explanation or synthesis across supplied data (why something is late, risks, weekly summary, comparisons, what to prioritize). Use activity instead for a single factual field of one card. target and value empty.
+explain: questions that need a written explanation or synthesis across supplied data (why something is late, risks, weekly summary, comparisons, what to prioritize). Use activity instead for a single factual field of one card. Questions about why, possible causes or risks are explain even when they name one card. target and value empty.
 Tracking rules, report templates, integrations, users and provider settings are changed only in their screens: use navigate with section settings or reports.
 notifications value is JSON containing only explicitly requested settings: recipient,enabled,mode,digestTime,events,reminderHours,quietEnabled,quietStart,quietEnd,maxPerDay,audience. Never claim execution. A chat message or a saved plan cannot authorize real external changes.`;
 
