@@ -63,8 +63,17 @@ const text=(value:unknown)=>typeof value==='string'?value:'';
 const githubHeaders=(token:string|null):Record<string,string>=>({Accept:'application/vnd.github+json',...(token?{Authorization:`Bearer ${token}`}:{})});
 
 // Lists what the service credentials can reach, so new projects only bind sources the service can actually supervise.
+// Sources bound to projects the actor does not manage; the service credentials see them, but the actor must not.
+async function foreignSources(database:AuthDatabase,actor:AuthUser) {
+  const managed='NOT EXISTS (SELECT 1 FROM project_memberships m WHERE m.project_id=c.project_id AND m.user_id=$1 AND m.active AND m.role=\'manager\')';
+  const boards=(await database.query<{board_id:string}>(`SELECT board_id FROM trello_connections c WHERE ${managed}`,[actor.id])).rows.map(row=>row.board_id);
+  const repositories=(await database.query<{name:string}>(`SELECT lower(owner)||'/'||lower(repository) AS name FROM github_connections c WHERE ${managed}`,[actor.id])).rows.map(row=>row.name);
+  return {boards:new Set(boards),repositories:new Set(repositories)};
+}
+
 export async function listProjectSources(database:AuthDatabase,actor:AuthUser,sources:{trello:TrelloCredentials|null;githubToken:string|null;fetcher?:typeof fetch}) {
   await requireAnyManager(database,actor);
+  const foreign=await foreignSources(database,actor);
   const fetcher=sources.fetcher??fetch;
   const [boards,repositories]=await Promise.all([
     sources.trello?getJson(fetcher,'https://api.trello.com/1/members/me/boards?filter=open&fields=id,name,shortLink',{Authorization:`OAuth oauth_consumer_key="${sources.trello.key}", oauth_token="${sources.trello.token}"`})
@@ -72,12 +81,13 @@ export async function listProjectSources(database:AuthDatabase,actor:AuthUser,so
     sources.githubToken?getJson(fetcher,'https://api.github.com/user/repos?per_page=100&sort=updated',githubHeaders(sources.githubToken))
       .then(rows=>(Array.isArray(rows)?rows:[]).map(row=>({owner:text(row.owner?.login),repository:text(row.name),defaultBranch:text(row.default_branch),private:row.private===true})).filter(row=>row.owner&&row.repository)).catch(()=>null):null,
   ]);
-  return {boards,repositories};
+  return {boards:boards?.filter(row=>!foreign.boards.has(row.id))??null,repositories:repositories?.filter(row=>!foreign.repositories.has(`${row.owner}/${row.repository}`.toLowerCase()))??null};
 }
 
 export async function listBranches(database:AuthDatabase,actor:AuthUser,owner:string,repository:string,token:string|null,fetcher:typeof fetch=fetch) {
   await requireAnyManager(database,actor);
   if(!/^[A-Za-z0-9_.-]{1,100}$/.test(owner)||!/^[A-Za-z0-9_.-]{1,100}$/.test(repository))throw new ProjectError('INVALID_REPOSITORY');
+  if((await foreignSources(database,actor)).repositories.has(`${owner}/${repository}`.toLowerCase()))throw new ProjectError('SOURCE_IN_USE');
   const rows=await getJson(fetcher,`https://api.github.com/repos/${owner}/${repository}/branches?per_page=100`,githubHeaders(token));
   return (Array.isArray(rows)?rows:[]).map(row=>text(row.name)).filter(Boolean);
 }

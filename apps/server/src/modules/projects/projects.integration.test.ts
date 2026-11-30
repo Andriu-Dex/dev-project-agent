@@ -66,6 +66,10 @@ describe.skipIf(process.env.RUN_AUTH_DB_TESTS !== 'true')('Project management', 
     const viewerId = (await client.query('SELECT id FROM users WHERE login=$1', [login + '-viewer'])).rows[0].id;
     await client.query("INSERT INTO project_memberships(project_id,user_id,role) VALUES($1,$2,'viewer')", [other, viewerId]);
     expect((await app.inject({ remoteAddress, method: 'POST', url: '/api/v1/projects', headers: manager, payload: { ...body, name: 'Takeover', github: null } })).json().code).toBe('SOURCE_IN_USE');
+    await client.query("INSERT INTO github_connections(project_id,owner,repository,branch) VALUES($1,'Andriu-Dex','visionpass','develop')", [other]);
+    expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects/sources', headers: manager })).json()).toEqual({ boards: [], repositories: [] });
+    expect((await app.inject({ remoteAddress, method: 'GET', url: '/api/v1/projects/sources/branches?owner=andriu-dex&repository=VisionPass', headers: manager })).json().code).toBe('SOURCE_IN_USE');
+    await client.query('DELETE FROM github_connections WHERE project_id=$1', [other]);
     await client.query('DELETE FROM project_memberships WHERE project_id=$1', [other]);
     await client.query('DELETE FROM trello_connections WHERE project_id=$1', [other]);
   });
