@@ -1,2 +1,3 @@
 import {SessionPanel} from './components/SessionPanel';
-export function App(){return <><SessionPanel/></>;}
+import {Toaster} from './components/Toaster';
+export function App(){return <><SessionPanel/><Toaster/></>;}

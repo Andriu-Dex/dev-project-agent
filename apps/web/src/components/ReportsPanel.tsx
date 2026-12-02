@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectAccess, ReportDetail, ReportsOverview, ReportSummary } from '@dev-project-agent/contracts';
 import { Icon } from './Workspace';
 import { Pagination } from './Pagination';
+import { toast } from './Toaster';
 
 interface StatusConfigItem {
   label: string;
@@ -231,13 +232,13 @@ export function ReportsPanel({
       });
       const body = await response.json();
       if (!response.ok) {
-        setError(body.message ?? 'No se pudo guardar la programación.');
+        toast('error', body.message ?? 'No se pudo guardar la programación.');
         return;
       }
-      setNotice('Programación guardada. El servicio recuperará los cortes pendientes cuando esté encendido.');
+      toast('success', 'Programación guardada. El servicio recuperará los cortes pendientes cuando esté encendido.');
       await load();
     } catch {
-      setError('No se pudo confirmar la programación. Actualiza el panel.');
+      toast('error', 'No se pudo confirmar la programación. Actualiza el panel.');
     } finally {
       setBusy(false);
     }
@@ -273,7 +274,11 @@ export function ReportsPanel({
             </div>
             <div>
               <h3>Programación Semanal de Reportes</h3>
-              <p>Generación automática de cortes periódicos los viernes a las 18:00 (Ecuador).</p>
+              <p>
+                {data?.schedule.enabled
+                  ? `Corte automático cada ${weekdays[data.schedule.weekday]!.toLowerCase()} a las ${savedTime} (Ecuador).`
+                  : 'Sin generación automática. Actívala para recibir un corte cada semana.'}
+              </p>
             </div>
           </div>
         </header>
@@ -337,8 +342,8 @@ export function ReportsPanel({
           </div>
 
           <p className="editor-hint">
-            Valor acordado: <strong>viernes 18:00 (America/Guayaquil)</strong>. El equipo y el servicio deben estar
-            encendidos para ejecutar el corte. Tras un reinicio se recuperan los cortes originales pendientes.
+            El equipo y el servicio deben estar encendidos para ejecutar el corte. Tras un reinicio se recuperan
+            los cortes originales pendientes.
           </p>
 
           <div className="editor-actions-row">
