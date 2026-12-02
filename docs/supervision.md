@@ -33,7 +33,7 @@ La confirmación de línea base verifica permisos de nuevo en la transacción, v
 
 ## Datos de planificación
 
-El conector de Trello lee descripciones e identificadores de checklists y obtiene las checklists del tablero. Conserva texto original, WBS, responsable principal declarado, relaciones y estados de ítems. Los miembros asignados y el responsable descrito siguen siendo conceptos distintos; no se ha implementado un vínculo verificado automático entre ambos.
+El conector de Trello lee descripciones e identificadores de checklists y obtiene las checklists del tablero. Conserva texto original, WBS, responsable principal declarado, relaciones y estados de ítems. Los miembros asignados y el responsable descrito siguen siendo conceptos distintos; no se ha implementado un vínculo verificado automático entre ambos. Una tarjeta sin miembros pero con `RESPONSABLE PRINCIPAL` declarado no genera la observación de responsable ausente, y en la carga del equipo cuenta bajo ese nombre (agrupado sin distinguir mayúsculas). Si el nombre coincide con el de un miembro de Trello, se suma a ese miembro.
 
 Formato explícito soportado en la descripción:
 

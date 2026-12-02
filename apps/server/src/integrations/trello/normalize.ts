@@ -64,17 +64,17 @@ export function normalizeBoard(value: unknown, boardId: string, operationalLists
     const archived = boolean(card.closed) || lists.find(list => list.id === listId)!.closed;
     const dueComplete = boolean(card.dueComplete);
     const memberIds = array(card.idMembers).map(id).sort();
+    const planning = parsePlanning(card.desc === undefined ? '' : string(card.desc));
     const qualityIssues: string[] = [];
     if (kind !== 'reference' && !archived) {
       if (state === 'unknown') qualityIssues.push(states.length > 1 ? 'conflicting_state' : 'missing_state');
       if (!due) qualityIssues.push('missing_due');
       if (kind === 'activity' && !start) qualityIssues.push('missing_start');
-      if (!memberIds.length) qualityIssues.push('missing_assignee');
+      if (!memberIds.length && !planning.principal) qualityIssues.push('missing_assignee');
       if (memberIds.some(member => !members.some(row => row.id === member))) qualityIssues.push('unresolved_assignee');
       if (state !== 'unknown' && (state === 'completed') !== dueComplete) qualityIssues.push('completion_conflict');
       if (start && due && start > due) qualityIssues.push('invalid_schedule');
     }
-    const planning = parsePlanning(card.desc === undefined ? '' : string(card.desc));
     const declaredChecklists = card.idChecklists === undefined ? [] : array(card.idChecklists).map(id);
     const allChecklists = board.checklists === undefined ? [] : array(board.checklists).map(object);
     if (declaredChecklists.some(checklistId => !allChecklists.some(row => row.id === checklistId && row.idCard === card.id))) throw new TrelloError('INCOMPLETE_SOURCE');

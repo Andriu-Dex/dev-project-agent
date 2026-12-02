@@ -1,5 +1,5 @@
 import type {TrelloItem,TrelloSnapshot} from '@dev-project-agent/contracts';
-import {isOpenActivity,memberOpenLoad} from './load.js';
+import {isOpenActivity} from './load.js';
 
 export interface SprintMetric {
   number:number;label:string;planned:number;completedDeclared:number;completionRate:number|null;overdueAtEnd:number;closed:boolean;
@@ -128,16 +128,25 @@ export function teamWorkload(snapshot:TrelloSnapshot,pattern:RegExp,now=new Date
   const current=metrics.filter(row=>!row.closed).at(-1)??metrics.at(-1);
   const currentItems=current?active(snapshot).filter(item=>item.labelNames.some(label=>sprintNumber(label,pattern)===current.number)):[];
   const week=now.getTime()+7*86_400_000;
-  const loads=snapshot.members.map(member=>memberOpenLoad(snapshot,member.id));
+  // Cards without Trello members are owned by the principal declared in their description, counted under that name.
+  const key=(name:string)=>name.trim().toLocaleLowerCase('es');
+  const memberByName=new Map(snapshot.members.map(member=>[key(member.displayName),member.id]));
+  const declaredNames=new Map<string,string>();
+  for(const item of active(snapshot))if(!item.memberIds.length&&item.planning?.principal&&!declaredNames.has(key(item.planning.principal)))declaredNames.set(key(item.planning.principal),item.planning.principal.trim());
+  const declared=[...declaredNames].filter(([name])=>!memberByName.has(name)).map(([name,displayName])=>({id:'principal:'+name,displayName}));
+  const owns=(item:TrelloItem,person:{id:string;displayName:string})=>item.memberIds.includes(person.id)
+    ||(!item.memberIds.length&&!!item.planning?.principal&&key(item.planning.principal)===key(person.displayName));
+  const people=[...snapshot.members,...declared];
+  const loads=people.map(person=>active(snapshot).filter(item=>isOpenActivity(item)&&owns(item,person)).length);
   const mid=median(loads);
-  return snapshot.members.map((member,index)=>{
+  return people.map((member,index)=>{
     const open=loads[index]!;
-    const assigned=active(snapshot).filter(item=>item.memberIds.includes(member.id));
+    const assigned=active(snapshot).filter(item=>owns(item,member));
     return {
       memberId:member.id,displayName:member.displayName,open,
       overdue:assigned.filter(item=>isOpenActivity(item)&&instant(item.due)!==null&&instant(item.due)!<now.getTime()).length,
       dueIn7Days:assigned.filter(item=>isOpenActivity(item)&&instant(item.due)!==null&&instant(item.due)!>=now.getTime()&&instant(item.due)!<=week).length,
-      completedInCurrentSprint:currentItems.filter(item=>item.state==='completed'&&item.memberIds.includes(member.id)).length,
+      completedInCurrentSprint:currentItems.filter(item=>item.state==='completed'&&owns(item,member)).length,
       overloaded:mid>0&&open>=2*mid,
     };
   }).sort((a,b)=>b.open-a.open||a.displayName.localeCompare(b.displayName));

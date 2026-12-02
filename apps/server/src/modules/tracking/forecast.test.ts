@@ -53,6 +53,12 @@ describe('sprint forecast and workload', () => {
     expect(rows.find(row=>row.memberId==='m1')?.overloaded).toBe(true);
     expect(rows.find(row=>row.memberId==='m2')).toMatchObject({open:1,overloaded:false});
   });
+  it('counts cards without Trello members under the principal declared in their description', () => {
+    const owner=(principal:string)=>({...planning([]),principal});
+    const items=[item('1',{memberIds:[],planning:owner('Diego Salazar')}),item('2',{memberIds:[],planning:owner('diego salazar ')}),item('3',{memberIds:[],planning:owner('Ada')}),item('4',{memberIds:['m1'],planning:owner('Diego Salazar')})];
+    const rows=teamWorkload(snapshot(items,[{id:'m1',displayName:'Ada',username:'ada'}]),pattern,new Date('2026-01-02T00:00:00.000Z'));
+    expect(rows).toEqual([expect.objectContaining({memberId:'m1',displayName:'Ada',open:2}),expect.objectContaining({memberId:'principal:diego salazar',displayName:'Diego Salazar',open:2})]);
+  });
   it('rebuilds the remaining work of a sprint per day and skips days where the sprint did not exist', () => {
     const open=item('a',{labelNames:['SPRINT 2']}),done=item('a',{labelNames:['SPRINT 2'],state:'completed'});
     const history=burndownHistory([{day:'2026-11-01',data:snapshot([item('x')])},{day:'2026-11-02',data:snapshot([open,item('b',{labelNames:['SPRINT 2']})])},{day:'2026-11-03',data:snapshot([done,item('b',{labelNames:['SPRINT 2']})])}],2,pattern);
