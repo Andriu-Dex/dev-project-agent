@@ -101,7 +101,8 @@ function evaluateItem(item: TrelloItem, now: number, policy: TrackingPolicy, val
   if (item.start && start === null) issues.add('invalid_start');
   if (!item.due) issues.add('missing_due');
   if (item.kind === 'activity' && !item.start) issues.add('missing_start');
-  if (!item.memberIds.length) issues.add('missing_assignee');
+  // A principal declared in the description is a valid owner; boards often name people who are not Trello members.
+  if (!item.memberIds.length && !item.planning?.principal) issues.add('missing_assignee');
   if (due !== null && start !== null && start > due) issues.add('invalid_schedule');
   if (item.state !== 'unknown' && (item.state === 'completed') !== item.dueComplete) issues.add('completion_conflict');
   if (blocked && item.state === 'completed') issues.add('completed_with_block');

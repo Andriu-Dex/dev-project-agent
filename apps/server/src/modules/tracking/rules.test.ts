@@ -47,6 +47,11 @@ describe('Deterministic tracking rules', () => {
     }
     expect(evaluateTracking(source([item({ start: '2026-10-20T17:00:00Z' })]), now).items[0]!.qualityIssues).toContain('invalid_schedule');
   });
+  it('accepts a principal declared in the description as the owner', () => {
+    const planning = { description: '', wbs: null, principal: 'Diego Salazar', dependencyDeclaration: 'none' as const, dependencies: [], checklists: [] };
+    expect(evaluateTracking(source([item({ memberIds: [] })]), now).items[0]!.qualityIssues).toContain('missing_assignee');
+    expect(evaluateTracking(source([item({ memberIds: [], planning })]), now).items[0]!.qualityIssues).not.toContain('missing_assignee');
+  });
   it('does not require a start for a milestone and keeps milestones outside progress', () => {
     const result = evaluateTracking(source([item({ kind: 'milestone', start: null })]), now);
     expect(result.items[0]!.qualityIssues).not.toContain('missing_start');
